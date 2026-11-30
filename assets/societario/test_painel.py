@@ -1,4 +1,4 @@
-"""Testa a aba Estruturas Societárias com o supabase-js REAL e o bot interceptado.
+"""Testa a aba Jurídico e Societário com o supabase-js REAL e o bot interceptado.
 
 A sessão do hub é semeada no localStorage (o supabase-js a lê sem ir à rede) e as
 chamadas ao bot (*.azurecontainerapps.io) são atendidas aqui — o que também confere
@@ -141,7 +141,7 @@ def _abrir(cls, bot, secao=""):
                             request.headers.get("authorization"), request.post_data))
         if bot.status != 200:
             return route.fulfill(status=bot.status, headers=cors, content_type="application/json",
-                                 body=json.dumps({"error": "Você não tem acesso à aba Estruturas Societárias."}))
+                                 body=json.dumps({"error": "Você não tem acesso à aba Jurídico e Societário."}))
         if u.path == "/hub/ask":
             if bot.segurar:
                 bot.pendente = (route, cors)

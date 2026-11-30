@@ -1,4 +1,4 @@
-/* Aba "Estruturas Societárias": Chat · Organogramas · Empresas · Investidores.
+/* Aba "Jurídico e Societário": Chat · Organogramas · Empresas · Investidores.
  *
  * Fala só com o bot (window.SOCIETARIO_BOT_URL), mandando o token da sessão do hub.
  * O bot confere o token no Supabase do hub e hub_can('societario') a cada pedido.

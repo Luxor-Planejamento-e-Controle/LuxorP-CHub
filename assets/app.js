@@ -111,7 +111,7 @@ const ROUTES = [
   {id:'fpg', title:'Fluxo de Caixa — FPG', sub:'Orçado × realizado da Fazenda Pao Grande, mês a mês', icon:'celeiro', render:renderFpg},
   {id:'kanban', title:'Kanban Planejamento, Controle e Concierge', sub:'Tarefas do time: a fazer, em andamento, bloqueadas e feitas', icon:'kanban', render:renderKanban},
   {id:'senhas', title:'Senhas P&C', sub:'Listagem de senhas do P&C, aberta com a senha mestra', icon:'senhas', render:renderSenhas},
-  {id:'societario', title:'Estruturas Societárias', sub:'Chat, organogramas e quadro societário do Grupo Luxor', icon:'org', render:renderSocietario},
+  {id:'societario', title:'Jurídico e Societário', sub:'Empresas, sócios, procurações, advogados e processos do Grupo Luxor', icon:'org', render:renderSocietario},
   {id:'comite_fo', title:'Comitê de Resultados FO', sub:'Deck trimestral do Family Office', icon:'deck', render:el=>renderApresentacao(el,'comite_fo','Comitê de Resultados FO')},
   {id:'board_fo', title:'Board', sub:'Deck trimestral do Board', icon:'board', render:el=>renderApresentacao(el,'board_fo','Board')},
   {id:'carta', title:'Carta Trimestral', sub:'Carta trimestral aos cotistas, em português e inglês', icon:'carta', render:el=>renderApresentacao(el,'carta','Carta Trimestral')},
@@ -1156,13 +1156,13 @@ function renderSenhas(el){
   el.innerHTML=`<iframe class="embed" src="assets/senhas/index.html" title="Senhas P&C"></iframe>`;
 }
 
-/* ---- Estruturas Societárias ----
+/* ---- Jurídico e Societário ----
    Chat com o bot das estruturas societárias + organogramas, empresas e investidores.
    O iframe fala direto com o bot (assets/societario/config.js), que confere a sessão
    do hub e hub_can('societario') a cada pedido. Nada vem do bucket. */
 function renderSocietario(el){
   el.classList.add('flush');
-  el.innerHTML=`<iframe class="embed" src="assets/societario/index.html" title="Estruturas Societárias"></iframe>`;
+  el.innerHTML=`<iframe class="embed" src="assets/societario/index.html" title="Jurídico e Societário"></iframe>`;
 }
 
 /* ---- Comitê de Resultados FO e Board (os decks que saíram do Power BI) ----
