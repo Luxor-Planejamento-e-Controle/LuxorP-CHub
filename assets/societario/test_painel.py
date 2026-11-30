@@ -115,6 +115,7 @@ class Bot:
         self.anexos = {("advogados", "ALFA ADVOGADOS"): [{"nome": "Contrato.pdf", "tamanho": 4, "enviado_em": "2026-11-16T10:00:00-03:00"}]}
         self.segurar = False     # True: guarda a rota do /hub/ask e só responde quando o teste mandar
         self.procs = PROCS       # o que GET /hub/processos devolve (o teste troca depois de gravar)
+        self.dados = DADOS       # idem, GET /hub/dados
         self.espelhado = False   # o bot já gravou a planilha na pasta que ele lê
         self.pendente = None
 
@@ -147,7 +148,7 @@ def _abrir(cls, bot, secao=""):
                 return None
             return route.fulfill(status=200, headers=cors, content_type="application/json", body=json.dumps(bot.resposta))
         if u.path == "/hub/dados":
-            return route.fulfill(status=200, headers=cors, content_type="application/json", body=json.dumps(DADOS))
+            return route.fulfill(status=200, headers=cors, content_type="application/json", body=json.dumps(bot.dados))
         if u.path == "/hub/procuracoes":
             corpo = dict(PROC)
             if "excluidas=1" in u.query:
@@ -773,6 +774,81 @@ class TestAbaSocietario(unittest.TestCase):
         self.assertEqual(sum(1 for m, c, _, _ in bot.pedidos if m == "GET" and c == "/hub/processos"), 2)
         pg.click("#editProc")                                                             # o Editar já vem com o salvo
         self.assertEqual(pg.input_value("#f_observacoes"), "Contestação protocolada")
+        self.assertEqual(erros, [])
+
+    def test_29_cadastro_da_empresa_receita_tributacao_e_procuradores(self):
+        bot = Bot()
+        bot.dados = json.loads(json.dumps(DADOS))
+        bot.dados["companies"][0]["cadastro"] = {
+            "inscricao_municipal": "1.234.567-8", "inscricao_estadual": "ISENTO",
+            "representantes": [{"nome": "Pessoa Um", "cpf": "000.000.001-91"}],
+            "procuradores": [{"nome": "Pessoa Dois", "cpf": "000.000.002-72", "inicio": "2025-01-01", "fim": "2026-12-31", "ativo": True},
+                             {"nome": "Pessoa Antiga <b>x</b>", "cpf": None, "inicio": None, "fim": "2024-06-30", "ativo": False}],
+            "opcoes_tributarias": [{"ano": 2025, "opcao": "Lucro Real"}],
+            "tributacao": [{"ano": 2025, "opcao": "Lucro Real", "origem": "hub"}, {"ano": 2024, "opcao": "Lucro Presumido", "origem": "receita"}],
+            "receita": {"encontrado": True, "situacao": "ATIVA", "data_inicio_atividade": "2001-05-02",
+                        "cnae_principal": {"codigo": "6462-0/00", "descricao": "Holdings de instituições não-financeiras"},
+                        "cnaes_secundarios": [{"codigo": "6810-2/02", "descricao": "Aluguel de imóveis próprios"}],
+                        "consultado_em": "2026-11-30T08:10:00-03:00"}}
+        bot.espelhado = True
+        pg, erros = _abrir(self, bot, "empresas/alfa")
+        pg.wait_for_selector("#cadEmpresa")
+        cad = pg.inner_text("#cadEmpresa")
+        for trecho in ("ATIVA", "02/05/2001", "6462-0/00 — Holdings", "6810-2/02", "1.234.567-8", "ISENTO",
+                       "Pessoa Um (000.000.001-91)", "Receita em 30/11/2026"):
+            self.assertIn(trecho, cad)
+        trib = pg.inner_text("#cadTrib").upper()
+        self.assertIn("2025	LUCRO REAL	HUB", trib)
+        self.assertIn("2024	LUCRO PRESUMIDO	RECEITA", trib)
+        self.assertEqual(pg.locator("#cadProcs tbody tr").count(), 1)                  # só os ativos
+        self.assertIn("01/01/2025 a 31/12/2026", pg.inner_text("#cadProcs"))
+        pg.click("#cadInativos")
+        self.assertEqual(pg.locator("#cadProcs tbody tr").count(), 2)
+        self.assertIn("<b>x</b>", pg.inner_text("#cadProcs"))                            # texto não vira HTML
+        pg.click("#cadEditar")
+        self.assertEqual(pg.input_value("#c_im"), "1.234.567-8")
+        self.assertEqual(pg.locator("#c_procs .so-linha").count(), 2)
+        self.assertEqual(pg.locator("#c_trib .so-linha").count(), 1)                    # só o digitado, não o da Receita
+        pg.click("[data-add='trib']")
+        nova = pg.locator("#c_trib .so-linha").nth(1)
+        self.assertEqual(nova.locator("[data-f='ano']").input_value(), str(date.today().year))
+        nova.locator("[data-f='opcao']").select_option("Simples")
+        nova.locator("[data-f='ano']").fill("2023")
+        pg.click("[data-add='procs']")
+        np_ = pg.locator("#c_procs .so-linha").nth(2)
+        np_.locator("[data-f='nome']").fill("Pessoa Cinco")
+        np_.locator("[data-f='inicio']").fill("2026-11-01")
+        np_.locator("[data-f='ativo']").select_option("0")
+        pg.locator("#c_reps .so-linha [data-remover]").first.click()
+        antes = sum(1 for m, c, _, _ in bot.pedidos if m == "GET" and c == "/hub/dados")
+        self._salvar(pg)
+        caminho, _, corpo = bot.posts[-1]
+        self.assertEqual(caminho, "/hub/empresas/alfa/cadastro")
+        self.assertEqual(corpo["representantes"], [])
+        self.assertEqual(corpo["opcoes_tributarias"], [{"opcao": "Lucro Real", "ano": "2025"}, {"opcao": "Simples", "ano": "2023"}])
+        self.assertEqual(corpo["procuradores"][0]["ativo"], True)
+        self.assertEqual(corpo["procuradores"][1]["ativo"], False)
+        self.assertEqual(corpo["procuradores"][2], {"nome": "Pessoa Cinco", "cpf": "", "inicio": "2026-11-01", "fim": "", "ativo": False})
+        pg.wait_for_selector("#cadEmpresa")
+        pg.wait_for_timeout(300)
+        self.assertGreater(sum(1 for m, c, _, _ in bot.pedidos if m == "GET" and c == "/hub/dados"), antes)   # relê na hora
+        pg.wait_for_selector("#cadReceita")
+        pg.click("#cadReceita")
+        pg.wait_for_function("document.querySelectorAll('.so-aviso').length > 1")
+        self.assertEqual(bot.posts[-1][0], "/hub/empresas/alfa/receita")
+        self.assertEqual(erros, [])
+
+    def test_30_cadastro_sem_permissao_de_envio_so_leitura(self):
+        bot = Bot()
+        bot.envio_ok = False
+        bot.dados = json.loads(json.dumps(DADOS))
+        bot.dados["companies"][0]["cadastro"] = {"representantes": [], "procuradores": [], "opcoes_tributarias": [],
+                                                 "tributacao": [], "receita": None}
+        pg, erros = _abrir(self, bot, "empresas/alfa")
+        pg.wait_for_selector("#cadEmpresa")
+        self.assertEqual(pg.locator("#cadEditar").count() + pg.locator("#cadReceita").count(), 0)
+        self.assertEqual(pg.locator("#cadTrib").count() + pg.locator("#cadProcs").count(), 0)
+        self.assertIn("INSCRIÇÃO MUNICIPAL", pg.inner_text("#cadEmpresa").upper())
         self.assertEqual(erros, [])
 
     def test_27_busca_por_especialidade(self):

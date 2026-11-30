@@ -546,6 +546,10 @@
   function depois(r, qual) {
     if (!r || !r.espelhado) return DEMORA;
     if (qual === 'processos') { processosData = null; if (secaoAtual() === 'processos') abrirProcessos(); }
+    else if (qual === 'empresas') {
+      carregado.dados = false;
+      if (secaoAtual() === 'empresas' || secaoAtual() === 'investidores') abrirDados(secaoAtual());
+    }
     else { adv = null; if (secaoAtual() === 'advogados') abrirAdvogados(); }
     return '';
   }
@@ -1080,6 +1084,7 @@
         (!(c.documents || []).length ? '<button class="so-btn ghost" id="exclEmpresa">Excluir</button>' : '') + '</div>' : '') +
       kv([['CNPJ', c.cnpj], ['Tipo', c.type], ['Capital social', c.capital_social && c.capital_social !== 'None' ? c.capital_social : ''],
           ['Posição em', c.position_date ? dataBR(c.position_date) : ''], ['Documento de referência', c.source]]) + '</div>';
+    h += cartoesCadastro(c);
 
     var socios = c.shareholders || [];
     if (socios.length) {
@@ -1121,6 +1126,7 @@
     if ($('#novaEmpresa')) $('#novaEmpresa').onclick = formNovaEmpresa;
     if ($('#editEmpresa')) $('#editEmpresa').onclick = function () { formEditarEmpresa(c); };
     if ($('#exclEmpresa')) $('#exclEmpresa').onclick = function () { excluirEmpresa(c); };
+    ligarCadastro(c);
     ligarAcoesProc(v);
     v.querySelectorAll('[data-doc]').forEach(function (b) {
       b.onclick = async function () {
@@ -1134,6 +1140,160 @@
       $('#envBtn').onclick = function () { $('#envArq').click(); };
       $('#envArq').onchange = function () { if (this.files && this.files[0]) enviarDoc(c, this.files[0]); };
     }
+  }
+
+  /* ---------- Cadastro da empresa ----------
+   * Receita Federal (automático, pelo CNPJ): situação, início das atividades, CNAEs e o
+   * regime de cada ano. O resto a equipe digita em "Editar cadastro" (Empresas/cadastro.json).
+   * CPF chega mascarado para quem não edita (o bot decide). */
+  var OPCOES_TRIB = ['Simples', 'Lucro Presumido', 'Lucro Real', 'MEI', 'Produtor Rural PF', 'Pessoa física', 'Empregador Doméstico'];
+  var procInativos = false;
+  function cnaeTxt(x) { return x && x.codigo ? x.codigo + (x.descricao ? ' — ' + x.descricao : '') : ''; }
+  function mandato(p) {
+    var i = p.inicio ? dataBR(p.inicio) : '', f = p.fim ? dataBR(p.fim) : '';
+    return i && f ? i + ' a ' + f : i ? 'desde ' + i : f ? 'até ' + f : '';
+  }
+  function cartoesCadastro(c) {
+    var cad = c.cadastro;
+    if (!cad) return '';
+    var rf = cad.receita || {}, ok = rf.encontrado === true;
+    var reps = (cad.representantes || []).map(function (r) { return r.nome + (r.cpf ? ' (' + r.cpf + ')' : ''); }).join('; ');
+    var h = '<div class="card" style="margin-top:14px" id="cadEmpresa"><div class="card-title"><h2>Cadastro</h2>' +
+      (rf.consultado_em ? '<span class="so-muted" style="margin-left:auto">Receita em ' + esc(dataBR(rf.consultado_em)) + '</span>' : '') +
+      (rf.encontrado === false ? '<span class="so-badge" style="margin-left:auto">CNPJ não encontrado na Receita</span>' : '') + '</div>' +
+      (podeEnviar ? '<div class="so-acoes" style="margin-top:0;margin-bottom:10px"><button class="so-btn ghost" id="cadEditar">Editar cadastro</button>' +
+        (c.cnpj ? '<button class="so-btn ghost" id="cadReceita">Atualizar pela Receita</button>' : '') + '</div>' : '') +
+      kv([['Situação na Receita', ok ? rf.situacao || '—' : '—'],
+          ['Início das atividades', ok && rf.data_inicio_atividade ? dataBR(rf.data_inicio_atividade) : '—'],
+          ['CNAE principal', ok ? cnaeTxt(rf.cnae_principal) || '—' : '—'],
+          ['Inscrição municipal', cad.inscricao_municipal || '—'], ['Inscrição estadual', cad.inscricao_estadual || '—'],
+          ['Representante legal', reps || '—']]);
+    var sec = ok ? rf.cnaes_secundarios || [] : [];
+    if (sec.length) {
+      h += '<div class="so-sub">CNAEs secundários (' + sec.length + ')</div><ul class="so-docs" style="columns:1">' +
+        sec.map(function (x) { return '<li>' + esc(cnaeTxt(x)) + '</li>'; }).join('') + '</ul>';
+    }
+    h += '</div>';
+    var trib = cad.tributacao || [];
+    if (trib.length) {
+      h += '<div class="card" style="margin-top:14px" id="cadTrib"><div class="card-title"><h2>Opção tributária</h2></div><div class="tbl-wrap"><table class="so-tab">' +
+        '<thead><tr><th>Ano</th><th>Opção</th><th>Fonte</th></tr></thead><tbody>' + trib.map(function (t) {
+          return '<tr><td>' + esc(t.ano) + '</td><td>' + esc(t.opcao) + '</td><td><span class="so-st ' + (t.origem === 'hub' ? 'vigente' : 'sem') + '">' +
+            (t.origem === 'hub' ? 'Hub' : 'Receita') + '</span></td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    }
+    var procs = cad.procuradores || [], inativos = procs.filter(function (p) { return !p.ativo; }).length;
+    if (procs.length) {
+      var vis = procInativos ? procs : procs.filter(function (p) { return p.ativo; });
+      h += '<div class="card" style="margin-top:14px" id="cadProcs"><div class="card-title"><h2>Procuradores</h2>' +
+        (inativos ? '<button class="so-btn ghost mini" id="cadInativos" style="margin-left:auto">' +
+          (procInativos ? 'Só ativos' : 'Mostrar inativos (' + inativos + ')') + '</button>' : '') + '</div>' +
+        (vis.length ? '<div class="tbl-wrap"><table class="so-tab"><thead><tr><th>Nome</th><th>CPF</th><th>Mandato</th><th>Status</th></tr></thead><tbody>' +
+          vis.map(function (p) {
+            return '<tr' + (p.ativo ? '' : ' class="so-excluida"') + '><td>' + esc(p.nome) + '</td><td>' + esc(p.cpf || '—') + '</td><td>' +
+              esc(mandato(p) || '—') + '</td><td><span class="so-st ' + (p.ativo ? 'vigente' : 'sem') + '">' + (p.ativo ? 'Ativo' : 'Inativo') +
+              '</span></td></tr>';
+          }).join('') + '</tbody></table></div>' : '<div class="so-muted">—</div>') + '</div>';
+    }
+    return h;
+  }
+  function ligarCadastro(c) {
+    if ($('#cadInativos')) $('#cadInativos').onclick = function () { procInativos = !procInativos; desenharEmpresas(); };
+    if ($('#cadEditar')) $('#cadEditar').onclick = function () { formCadastroEmpresa(c); };
+    if ($('#cadReceita')) $('#cadReceita').onclick = async function () {
+      var b = this;
+      b.disabled = true; b.textContent = 'Consultando a Receita…';
+      try { aviso('Receita atualizada.' + depois(await postJson('/hub/empresas/' + encodeURIComponent(c.key) + '/receita', {}), 'empresas')); }
+      catch (e) { aviso(e.message, true); b.disabled = false; b.textContent = 'Atualizar pela Receita'; }
+    };
+  }
+  // linhas que se repetem no formulário: representantes, opção tributária, procuradores
+  var LINHAS = {
+    reps: { rotulo: '+ Representante', cols: '2fr 1fr auto', campos: [['nome', 'Nome'], ['cpf', 'CPF']] },
+    trib: { rotulo: '+ Ano', cols: '2fr 1fr auto', campos: [['opcao', 'Opção', OPCOES_TRIB], ['ano', 'Ano', 'number']] },
+    procs: { rotulo: '+ Procurador', cols: '2fr 1.3fr 1.2fr 1.2fr 1fr auto',
+             campos: [['nome', 'Nome'], ['cpf', 'CPF'], ['inicio', 'Início do mandato', 'date'], ['fim', 'Fim do mandato', 'date'],
+                      ['ativo', 'Status', [{ v: '1', t: 'Ativo' }, { v: '0', t: 'Inativo' }]]] },
+  };
+  function novaLinha(tipo, valores) {
+    var def = LINHAS[tipo], d = document.createElement('div');
+    d.className = 'so-linha'; d.dataset.tipo = tipo; d.style.gridTemplateColumns = def.cols;
+    def.campos.forEach(function (f) {
+      var lab = document.createElement('label'), sp = document.createElement('span'), el;
+      lab.className = 'so-campo'; sp.textContent = f[1]; lab.appendChild(sp);
+      if (Array.isArray(f[2])) {
+        el = document.createElement('select');
+        el.appendChild(document.createElement('option'));
+        f[2].forEach(function (o) {
+          var op = document.createElement('option');
+          op.value = typeof o === 'object' ? o.v : o; op.textContent = typeof o === 'object' ? o.t : o;
+          el.appendChild(op);
+        });
+      } else { el = document.createElement('input'); el.type = f[2] || 'text'; }
+      el.dataset.f = f[0];
+      var v = valores && valores[f[0]];
+      if (f[0] === 'ativo') v = valores && valores.ativo === false ? '0' : '1';
+      if (v != null) el.value = String(v);
+      lab.appendChild(el); d.appendChild(lab);
+    });
+    var x = document.createElement('button');
+    x.type = 'button'; x.className = 'so-btn ghost mini'; x.textContent = 'Remover'; x.dataset.remover = '1';
+    x.onclick = function () { d.remove(); };
+    d.appendChild(x);
+    return d;
+  }
+  function formCadastroEmpresa(c) {
+    var cad = c.cadastro || {};
+    var fundo = document.createElement('div');
+    fundo.className = 'so-modal';
+    fundo.innerHTML = '<form class="card so-form" novalidate><h2></h2>' +
+      '<label class="so-campo"><span>Inscrição municipal</span><input id="c_im"></label>' +
+      '<label class="so-campo"><span>Inscrição estadual</span><input id="c_ie"></label>' +
+      ['reps', 'trib', 'procs'].map(function (t) {
+        return '<div class="so-sub">' + { reps: 'Representante legal', trib: 'Opção tributária', procs: 'Procuradores' }[t] + '</div>' +
+          '<div id="c_' + t + '"></div><div><button type="button" class="so-btn ghost mini" data-add="' + t + '">' + LINHAS[t].rotulo + '</button></div>';
+      }).join('') +
+      '<div class="so-form-pe"><span class="so-muted" id="fStatus"></span>' +
+      '<button type="button" class="so-btn ghost" id="fCancelar">Cancelar</button><button class="so-btn" id="fSalvar">Salvar</button></div></form>';
+    document.body.appendChild(fundo);
+    fundo.querySelector('h2').textContent = 'Cadastro — ' + nomeEmpresa(c);
+    fundo.querySelector('#c_im').value = cad.inscricao_municipal || '';
+    fundo.querySelector('#c_ie').value = cad.inscricao_estadual || '';
+    var inicial = { reps: cad.representantes || [], trib: cad.opcoes_tributarias || [], procs: cad.procuradores || [] };
+    Object.keys(inicial).forEach(function (t) {
+      var box = fundo.querySelector('#c_' + t);
+      inicial[t].forEach(function (v) { box.appendChild(novaLinha(t, v)); });
+    });
+    fundo.querySelectorAll('[data-add]').forEach(function (b) {
+      b.onclick = function () {
+        var t = b.dataset.add, l = novaLinha(t, t === 'trib' ? { ano: new Date().getFullYear() } : null);
+        fundo.querySelector('#c_' + t).appendChild(l);
+        l.querySelector('input,select').focus();
+      };
+    });
+    var fechar = function () { fundo.remove(); };
+    fundo.querySelector('#fCancelar').onclick = fechar;
+    fundo.addEventListener('mousedown', function (e) { if (e.target === fundo) fechar(); });
+    var linhas = function (t) {
+      return Array.prototype.map.call(fundo.querySelectorAll('#c_' + t + ' .so-linha'), function (l) {
+        var o = {};
+        l.querySelectorAll('[data-f]').forEach(function (el) { o[el.dataset.f] = el.value.trim(); });
+        if ('ativo' in o) o.ativo = o.ativo !== '0';
+        return o;
+      });
+    };
+    fundo.querySelector('form').onsubmit = async function (e) {
+      e.preventDefault();
+      var st = fundo.querySelector('#fStatus'), bt = fundo.querySelector('#fSalvar');
+      bt.disabled = true; st.className = 'so-muted'; st.textContent = 'Salvando…';
+      try {
+        var r = await postJson('/hub/empresas/' + encodeURIComponent(c.key) + '/cadastro', {
+          inscricao_municipal: fundo.querySelector('#c_im').value.trim(), inscricao_estadual: fundo.querySelector('#c_ie').value.trim(),
+          representantes: linhas('reps'), opcoes_tributarias: linhas('trib'), procuradores: linhas('procs') });
+        fechar(); aviso('Cadastro salvo.' + depois(r, 'empresas'));
+      } catch (err) { st.className = 'so-erro'; st.textContent = err.message; bt.disabled = false; }
+    };
+    fundo.querySelector('#c_im').focus();
   }
 
   function desenharInvestidores() {
