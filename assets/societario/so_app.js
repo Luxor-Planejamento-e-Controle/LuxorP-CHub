@@ -1148,6 +1148,10 @@
    * CPF chega mascarado para quem não edita (o bot decide). */
   var OPCOES_TRIB = ['Simples', 'Lucro Presumido', 'Lucro Real', 'MEI', 'Produtor Rural PF', 'Pessoa física', 'Empregador Doméstico'];
   var anosTrib = [];   // últimos 6 anos, o corrente incluído (o bot manda em cadastro.anos_tributarios)
+  function janelaTrib(cad) {
+    var ano = new Date().getFullYear();
+    return cad.anos_tributarios || [0, 1, 2, 3, 4, 5].map(function (i) { return ano - i; });
+  }
   var procInativos = false;
   function cnaeTxt(x) { return x && x.codigo ? x.codigo + (x.descricao ? ' — ' + x.descricao : '') : ''; }
   function mandato(p) {
@@ -1175,14 +1179,14 @@
         sec.map(function (x) { return '<li>' + esc(cnaeTxt(x)) + '</li>'; }).join('') + '</ul>';
     }
     h += '</div>';
-    var trib = cad.tributacao || [];
-    if (trib.length) {
-      h += '<div class="card" style="margin-top:14px" id="cadTrib"><div class="card-title"><h2>Opção tributária</h2></div><div class="tbl-wrap"><table class="so-tab">' +
-        '<thead><tr><th>Ano</th><th>Opção</th><th>Fonte</th></tr></thead><tbody>' + trib.map(function (t) {
-          return '<tr><td>' + esc(t.ano) + '</td><td>' + esc(t.opcao) + '</td><td><span class="so-st ' + (t.origem === 'hub' ? 'vigente' : 'sem') + '">' +
-            (t.origem === 'hub' ? 'Hub' : 'Receita') + '</span></td></tr>';
-        }).join('') + '</tbody></table></div></div>';
-    }
+    var porAno = {};
+    (cad.tributacao || []).forEach(function (t) { porAno[t.ano] = t; });
+    h += '<div class="card" style="margin-top:14px" id="cadTrib"><div class="card-title"><h2>Opção tributária</h2></div><div class="tbl-wrap"><table class="so-tab">' +
+      '<thead><tr><th>Ano</th><th>Opção</th><th>Fonte</th></tr></thead><tbody>' + janelaTrib(cad).map(function (a) {
+        var t = porAno[a];
+        return '<tr><td>' + esc(a) + '</td><td>' + esc(t ? t.opcao : '—') + '</td><td>' + (t ? '<span class="so-st ' +
+          (t.origem === 'hub' ? 'vigente' : 'sem') + '">' + (t.origem === 'hub' ? 'Hub' : 'Receita') + '</span>' : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div></div>';
     var procs = cad.procuradores || [], inativos = procs.filter(function (p) { return !p.ativo; }).length;
     if (procs.length) {
       var vis = procInativos ? procs : procs.filter(function (p) { return p.ativo; });
@@ -1246,8 +1250,7 @@
   }
   function formCadastroEmpresa(c) {
     var cad = c.cadastro || {};
-    var ano = new Date().getFullYear();
-    anosTrib = cad.anos_tributarios || [0, 1, 2, 3, 4, 5].map(function (i) { return ano - i; });
+    anosTrib = janelaTrib(cad);
     var fundo = document.createElement('div');
     fundo.className = 'so-modal';
     fundo.innerHTML = '<form class="card so-form" novalidate><h2></h2>' +

@@ -801,6 +801,9 @@ class TestAbaSocietario(unittest.TestCase):
         trib = pg.inner_text("#cadTrib").upper()
         self.assertIn("2025	LUCRO REAL	HUB", trib)
         self.assertIn("2024	LUCRO PRESUMIDO	RECEITA", trib)
+        self.assertEqual(pg.locator("#cadTrib tbody tr").count(), 6)                     # os 6 anos, mesmo sem dado
+        self.assertIn("2026	—	—", trib)
+        self.assertIn("2021	—	—", trib)
         self.assertEqual(pg.locator("#cadProcs tbody tr").count(), 1)                  # só os ativos
         self.assertIn("01/01/2025 a 31/12/2026", pg.inner_text("#cadProcs"))
         pg.click("#cadInativos")
@@ -850,7 +853,8 @@ class TestAbaSocietario(unittest.TestCase):
         pg, erros = _abrir(self, bot, "empresas/alfa")
         pg.wait_for_selector("#cadEmpresa")
         self.assertEqual(pg.locator("#cadEditar").count() + pg.locator("#cadReceita").count(), 0)
-        self.assertEqual(pg.locator("#cadTrib").count() + pg.locator("#cadProcs").count(), 0)
+        self.assertEqual(pg.locator("#cadProcs").count(), 0)
+        self.assertEqual(pg.locator("#cadTrib tbody tr").count(), 6)
         self.assertIn("INSCRIÇÃO MUNICIPAL", pg.inner_text("#cadEmpresa").upper())
         self.assertEqual(erros, [])
 
