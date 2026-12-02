@@ -1147,6 +1147,7 @@
    * regime de cada ano. O resto a equipe digita em "Editar cadastro" (Empresas/cadastro.json).
    * CPF chega mascarado para quem não edita (o bot decide). */
   var OPCOES_TRIB = ['Simples', 'Lucro Presumido', 'Lucro Real', 'MEI', 'Produtor Rural PF', 'Pessoa física', 'Empregador Doméstico'];
+  var anosTrib = [];   // últimos 6 anos, o corrente incluído (o bot manda em cadastro.anos_tributarios)
   var procInativos = false;
   function cnaeTxt(x) { return x && x.codigo ? x.codigo + (x.descricao ? ' — ' + x.descricao : '') : ''; }
   function mandato(p) {
@@ -1210,7 +1211,7 @@
   // linhas que se repetem no formulário: representantes, opção tributária, procuradores
   var LINHAS = {
     reps: { rotulo: '+ Representante', cols: '2fr 1fr auto', campos: [['nome', 'Nome'], ['cpf', 'CPF']] },
-    trib: { rotulo: '+ Ano', cols: '2fr 1fr auto', campos: [['opcao', 'Opção', OPCOES_TRIB], ['ano', 'Ano', 'number']] },
+    trib: { rotulo: '+ Ano', cols: '2fr 1fr auto', campos: [['opcao', 'Opção', OPCOES_TRIB], ['ano', 'Ano', function () { return anosTrib; }]] },
     procs: { rotulo: '+ Procurador', cols: '2fr 1.3fr 1.2fr 1.2fr 1fr auto',
              campos: [['nome', 'Nome'], ['cpf', 'CPF'], ['inicio', 'Início do mandato', 'date'], ['fim', 'Fim do mandato', 'date'],
                       ['ativo', 'Status', [{ v: '1', t: 'Ativo' }, { v: '0', t: 'Inativo' }]]] },
@@ -1221,10 +1222,11 @@
     def.campos.forEach(function (f) {
       var lab = document.createElement('label'), sp = document.createElement('span'), el;
       lab.className = 'so-campo'; sp.textContent = f[1]; lab.appendChild(sp);
-      if (Array.isArray(f[2])) {
+      var opcoes = typeof f[2] === 'function' ? f[2]() : f[2];
+      if (Array.isArray(opcoes)) {
         el = document.createElement('select');
         el.appendChild(document.createElement('option'));
-        f[2].forEach(function (o) {
+        opcoes.forEach(function (o) {
           var op = document.createElement('option');
           op.value = typeof o === 'object' ? o.v : o; op.textContent = typeof o === 'object' ? o.t : o;
           el.appendChild(op);
@@ -1244,6 +1246,8 @@
   }
   function formCadastroEmpresa(c) {
     var cad = c.cadastro || {};
+    var ano = new Date().getFullYear();
+    anosTrib = cad.anos_tributarios || [0, 1, 2, 3, 4, 5].map(function (i) { return ano - i; });
     var fundo = document.createElement('div');
     fundo.className = 'so-modal';
     fundo.innerHTML = '<form class="card so-form" novalidate><h2></h2>' +
@@ -1266,7 +1270,7 @@
     });
     fundo.querySelectorAll('[data-add]').forEach(function (b) {
       b.onclick = function () {
-        var t = b.dataset.add, l = novaLinha(t, t === 'trib' ? { ano: new Date().getFullYear() } : null);
+        var t = b.dataset.add, l = novaLinha(t, t === 'trib' ? { ano: anosTrib[0] } : null);
         fundo.querySelector('#c_' + t).appendChild(l);
         l.querySelector('input,select').focus();
       };

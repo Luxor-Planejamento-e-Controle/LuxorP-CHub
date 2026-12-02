@@ -785,6 +785,7 @@ class TestAbaSocietario(unittest.TestCase):
             "procuradores": [{"nome": "Pessoa Dois", "cpf": "000.000.002-72", "inicio": "2025-01-01", "fim": "2026-12-31", "ativo": True},
                              {"nome": "Pessoa Antiga <b>x</b>", "cpf": None, "inicio": None, "fim": "2024-06-30", "ativo": False}],
             "opcoes_tributarias": [{"ano": 2025, "opcao": "Lucro Real"}],
+            "anos_tributarios": [2026, 2025, 2024, 2023, 2022, 2021],
             "tributacao": [{"ano": 2025, "opcao": "Lucro Real", "origem": "hub"}, {"ano": 2024, "opcao": "Lucro Presumido", "origem": "receita"}],
             "receita": {"encontrado": True, "situacao": "ATIVA", "data_inicio_atividade": "2001-05-02",
                         "cnae_principal": {"codigo": "6462-0/00", "descricao": "Holdings de instituições não-financeiras"},
@@ -811,9 +812,11 @@ class TestAbaSocietario(unittest.TestCase):
         self.assertEqual(pg.locator("#c_trib .so-linha").count(), 1)                    # só o digitado, não o da Receita
         pg.click("[data-add='trib']")
         nova = pg.locator("#c_trib .so-linha").nth(1)
-        self.assertEqual(nova.locator("[data-f='ano']").input_value(), str(date.today().year))
+        self.assertEqual(nova.locator("[data-f='ano']").input_value(), "2026")
+        anos = nova.locator("[data-f='ano'] option").all_inner_texts()
+        self.assertEqual(anos, ["", "2026", "2025", "2024", "2023", "2022", "2021"])      # só os últimos 6 anos
         nova.locator("[data-f='opcao']").select_option("Simples")
-        nova.locator("[data-f='ano']").fill("2023")
+        nova.locator("[data-f='ano']").select_option("2023")
         pg.click("[data-add='procs']")
         np_ = pg.locator("#c_procs .so-linha").nth(2)
         np_.locator("[data-f='nome']").fill("Pessoa Cinco")
