@@ -786,14 +786,29 @@
           : p.processos.map(function (x) {
               return '<li><strong>' + esc(x.objeto) + '</strong>' + (x.numero ? ' — ' + esc(x.numero) : '') + '</li>';
             });
-        var n = linhas.length;
-        modalPrevia('Importar ' + tipo,
-          '<p class="so-muted">' + p.lidos + ' na planilha, ' + n + ' novo' + (n === 1 ? '' : 's') + '.</p>' +
-            (n ? '<ul class="so-docs" style="columns:1">' + linhas.join('') + '</ul>' : ''),
-          n ? 'Importar ' + n : null,
+        // processos que já temos: só o que a planilha preenche com outro valor (célula vazia não apaga)
+        var alt = tipo === 'processos' ? p.alteracoes || [] : [];
+        var n = linhas.length, m = alt.length;
+        var lista = function (itens) { return '<ul class="so-docs" style="columns:1">' + itens.join('') + '</ul>'; };
+        var html = '<p class="so-muted">' + p.lidos + ' na planilha, ' + n + ' novo' + (n === 1 ? '' : 's') +
+          (tipo === 'processos' ? ', ' + m + ' com alteração' : '') + '.</p>';
+        if (n && m) html += '<div class="so-sub">Novos</div>';
+        if (n) html += lista(linhas);
+        if (m) html += '<div class="so-sub">Alterações</div>' + lista(alt.map(function (a) {
+          return '<li id="alt-' + esc(a.id || a.linha) + '"><strong>' + esc([a.id, a.objeto || a.numero].filter(Boolean).join(' — ')) +
+            '</strong><ul class="so-lista-proc">' + a.campos.map(function (f) {
+              return '<li>' + esc(f.rotulo) + ': <span class="so-muted">' + esc(f.de || '—') + '</span> → ' + esc(f.para) + '</li>';
+            }).join('') + '</ul></li>';
+        }));
+        var acao = [n ? 'incluir ' + n : '', m ? 'atualizar ' + m : ''].filter(Boolean).join(' e ');
+        modalPrevia('Importar ' + tipo, html,
+          acao ? acao.charAt(0).toUpperCase() + acao.slice(1) : null,
           async function () {
-            var r = await postArquivo(url + '?confirmar=1', arq);
-            return n + (n === 1 ? ' item importado.' : ' itens importados.') + depois(r, tipo);
+            var r = await postArquivo(url + '?confirmar=1' + (m ? '&atualizar=1' : ''), arq);
+            var feito = [n ? n + (n === 1 ? ' incluído' : ' incluídos') : '', m ? m + (m === 1 ? ' atualizado' : ' atualizados') : '']
+              .filter(Boolean).join(' e ');
+            return (tipo === 'processos' ? feito.charAt(0).toUpperCase() + feito.slice(1) + '.'
+              : n + (n === 1 ? ' item importado.' : ' itens importados.')) + depois(r, tipo);
           });
       } catch (e) { aviso(e.message, true); }
     };

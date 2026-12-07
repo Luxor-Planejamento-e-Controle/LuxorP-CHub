@@ -718,6 +718,31 @@ class TestAbaSocietario(unittest.TestCase):
         self.assertEqual(pg.inner_text("#pCancelar"), "Fechar")
         self.assertEqual(erros, [])
 
+    def test_31_reimportar_processos_mostra_e_aplica_alteracoes(self):
+        bot = Bot()
+        bot.previa["processos"] = {"lidos": 3, "processos": [{"objeto": "Ação nova", "numero": "0000002-00.2026.8.19.0001"}],
+                                   "alteracoes": [{"id": "P-0001", "linha": 7, "objeto": "Cobrança <b>x</b>", "numero": None,
+                                                   "campos": [{"campo": "risco", "rotulo": "Risco", "de": "Possível", "para": "Remoto"},
+                                                              {"campo": "data_proximo_prazo", "rotulo": "Data do próximo prazo",
+                                                               "de": "", "para": "05/01/2027"}]}]}
+        pg, erros = _abrir(self, bot, "processos")
+        pg.wait_for_selector("#importarProc")
+        pg.click("#importarProc")
+        pg.set_input_files("#importArq", files=[{"name": "p.xlsx", "mimeType": "application/octet-stream", "buffer": b"PKx"}])
+        pg.wait_for_selector("#pOk")
+        previa = pg.inner_text(".so-modal")
+        self.assertIn("3 na planilha, 1 novo, 1 com alteração", previa)
+        self.assertIn("Ação nova", previa)
+        self.assertIn("P-0001 — Cobrança <b>x</b>", previa)                                    # texto não vira HTML
+        self.assertIn("Risco: Possível → Remoto", previa)
+        self.assertIn("Data do próximo prazo: — → 05/01/2027", previa)
+        self.assertEqual(pg.inner_text("#pOk"), "Incluir 1 e atualizar 1")
+        pg.click("#pOk")
+        pg.wait_for_function("[...document.querySelectorAll('.so-aviso')].some(e => e.textContent.includes('1 incluído e 1 atualizado'))")
+        caminho, q, _ = bot.posts[-1]
+        self.assertEqual((caminho, q["confirmar"], q["atualizar"]), ("/hub/processos/importar", ["1"], ["1"]))
+        self.assertEqual(erros, [])
+
     def test_26_campos_pedidos_situacao_e_andamento_cnj(self):
         bot = Bot()
         pg, erros = _abrir(self, bot, "processos")
