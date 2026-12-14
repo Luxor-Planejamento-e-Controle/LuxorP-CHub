@@ -371,7 +371,10 @@ td.expandivel:focus-visible{outline:2px solid var(--orange);outline-offset:-2px}
 tr.nat.open .cont{background:rgba(255,164,0,.2);color:var(--orange)}
 
 tr.detalhe>td{padding:0!important;background:#0b1f24;
-  border-bottom:2px solid var(--line-strong)}
+  border-bottom:2px solid var(--line-strong);
+  /* `overflow:hidden` (herdado do td da tabela) faz desta célula o trilho do sticky do
+     `.lanc` — e ela não rola, então o detalhe não ficava fixo (medido em 29/10/2026) */
+  overflow:visible!important}
 /* GRID, não <table> (24/09) — table-layout:fixed dentro de uma célula colspan
    de tabela table-layout:auto tem um bug REAL do Chrome: medido em isolamento
    antes de decidir (arquivo à parte, fora do painel), mesmo com <colgroup> e
@@ -403,7 +406,11 @@ tr.detalhe>td{padding:0!important;background:#0b1f24;
    um número fixo voltaria a sobrar ou faltar — pedido do Leonardo, 24/09:
    "deixa essa parte do tamanho visível da tabela". */
 .lanc{display:grid;grid-template-columns:52px 120px 175px 1fr 90px;
-  width:100%;max-width:920px}
+  width:100%;max-width:920px;
+  /* FIXO na parte visível ao rolar a tabela para os lados (pedido do Leonardo, 29/10/2026):
+     o <td colspan> tem a largura da tabela inteira; sticky prende o detalhe à borda esquerda
+     da caixa que rola, e a largura (= a visível, ver acima) faz ele cobrir só o que se vê. */
+  position:sticky;left:0}
 /* Detalhe do ORÇADO (25/09, pedido da chefe: "fazer pro orçado a mesma
    coisa que fizemos pro realizado") — mesmo componente `.lanc`, 4 colunas em
    vez de 5: item de orçamento não tem data de baixa nem observação, tem

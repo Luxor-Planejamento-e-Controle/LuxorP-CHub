@@ -1085,7 +1085,7 @@ function linhaNatureza(cod, n, morta, marca, celulas, tO, tR, nCols) {
      o nome do Bimer vai na dica quando difere — é por ele que se acha o lançamento lá. */
   const dica = n.nome_bimer && n.nome_bimer.toUpperCase() !== (n.nome || '').toUpperCase()
     ? ` title="No Bimer: ${esc(n.nome_bimer)}"` : '';
-  const principal = `<tr class="nat ${morta ? 'morta' : ''} ${rangeAberto ? 'open' : ''}">
+  const principal = `<tr class="nat ${morta ? 'morta' : ''} ${rangeAberto ? 'open' : ''}" data-cod="${esc(cod)}">
     <td class="l"><span class="nome"${dica}>${cod} ${esc(n.nome)}</span>${marca}
       ${podeAnoReal ? `<span class="cont">${lancsAno.length}</span>` : ''}</td>
     ${celulas(n.orc, n.real, cod)}
@@ -1453,6 +1453,12 @@ function pagBloco(el, aba) {
      quando cod+ini+fim+tipo são todos iguais ao que já estava aberto. */
   const tabela = el.querySelector('table.data.nat');
   if (tabela) {
+    /* A ROLAGEM DA CAIXA SOBREVIVE ao clique (pedido do Leonardo, 29/10/2026 na FPG; trazido
+       para cá em 14/12/2026): o render() reconstrói a tabela e a caixa voltava ao início
+       (janeiro, topo) — clicar em outubro abria o detalhe debaixo de janeiro, e rolar de volta
+       até outubro levava o detalhe embora. Agora a caixa volta para onde estava, o detalhe fica
+       fixo na parte visível ao rolar para os lados (`.lanc` sticky, CSS), e se ele abrir abaixo
+       do fim visível da caixa, ela desce só o necessário. */
     const abrirFaixa = td => {
       const cod = td.dataset.cod;
       const ini = parseInt(td.dataset.ini, 10), fim = parseInt(td.dataset.fim, 10);
@@ -1460,7 +1466,25 @@ function pagBloco(el, aba) {
       const atual = S.aberta.get(cod);
       if (atual && atual.ini === ini && atual.fim === fim && atual.tipo === tipo) S.aberta.delete(cod);
       else S.aberta.set(cod, { ini, fim, tipo });
+      const caixa = tabela.closest('.tbl-wrap');
+      const pos = caixa ? { x: caixa.scrollLeft, y: caixa.scrollTop } : null;
       render();
+      const nova = document.querySelector('table.data.nat');
+      const caixaNova = nova && nova.closest('.tbl-wrap');
+      if (!pos || !caixaNova) return;
+      caixaNova.scrollLeft = pos.x;
+      caixaNova.scrollTop = pos.y;
+      const linha = nova.querySelector(`tr[data-cod="${cod}"]`);
+      const det = linha && linha.nextElementSibling && linha.nextElementSibling.classList.contains('detalhe')
+        ? linha.nextElementSibling : null;
+      if (!det) return;
+      const cab = nova.tHead ? nova.tHead.offsetHeight : 0;
+      const fimDet = det.offsetTop + det.offsetHeight;
+      const fimVisivel = caixaNova.scrollTop + caixaNova.clientHeight;
+      if (fimDet > fimVisivel) {
+        // desce até o detalhe caber, sem passar do ponto em que a linha clicada some sob o cabeçalho
+        caixaNova.scrollTop = Math.min(fimDet - caixaNova.clientHeight, linha.offsetTop - cab);
+      }
     };
     tabela.addEventListener('click', e => {
       const td = e.target.closest('td.clic');
