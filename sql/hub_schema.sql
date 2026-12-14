@@ -37,7 +37,7 @@ create table if not exists user_dashboard_access (
   email      text not null references allowed_users(email) on update cascade on delete cascade,
   dashboard  text not null check (dashboard in
                ('indicadores','dre','inadimplencia','vendas','projetos','fluxo','participacoes','plantel',
-                'saldo_bancario','controle_pagamentos','tarituba','shiva','passivo','fpg','kanban','societario','comite_fo','board_fo','carta','processos','societario_envio','senhas','manual_backoffice','notas_debito','descontos_sulamerica')),
+                'saldo_bancario','controle_pagamentos','tarituba','shiva','passivo','fpg','hpg','kanban','societario','comite_fo','board_fo','carta','processos','societario_envio','senhas','manual_backoffice','notas_debito','descontos_sulamerica')),
   granted_at timestamptz not null default now(),
   primary key (email, dashboard)
 );
@@ -54,7 +54,7 @@ alter table user_dashboard_access drop constraint if exists user_dashboard_acces
 alter table user_dashboard_access add constraint user_dashboard_access_dashboard_check
   check (dashboard in
           ('indicadores','dre','inadimplencia','vendas','projetos','fluxo','participacoes','plantel',
-           'saldo_bancario','controle_pagamentos','tarituba','shiva','passivo','fpg','kanban','societario','comite_fo','board_fo','carta','processos','societario_envio','senhas','manual_backoffice','notas_debito','descontos_sulamerica'));
+           'saldo_bancario','controle_pagamentos','tarituba','shiva','passivo','fpg','hpg','kanban','societario','comite_fo','board_fo','carta','processos','societario_envio','senhas','manual_backoffice','notas_debito','descontos_sulamerica'));
 
 -- ---------------------------------------------------------------------
 -- 3) Helpers. SECURITY DEFINER para as policies não recursarem na própria
@@ -148,11 +148,13 @@ create policy hub_data_read on storage.objects
 --      id = 'passivo'              cadastro de naturezas do Fluxo de Caixa Passivo Hoteleiro
 --      id = 'fpg'                  cadastro de naturezas do Fluxo de Caixa FPG
 --      id = 'fpg_manuais'          movimentações manuais do Fluxo de Caixa FPG
+--      id = 'hpg'                  cadastro de naturezas do Fluxo de Caixa Condomínio HPG
+--      id = 'hpg_manuais'          movimentações manuais do Fluxo de Caixa Condomínio HPG
 --      id = 'carta'                textos da Carta Trimestral (PT e EN) por trimestre
 --      id = 'manual_backoffice'    Manual de Processos — Backoffice (seções em markdown)
 --
---    Mora AQUI, e não num arquivo por painel, porque a RLS é DA TABELA: as vinte
---    policies abaixo só fazem sentido lidas juntas. Enquanto estiveram em três
+--    Mora AQUI, e não num arquivo por painel, porque a RLS é DA TABELA: as vinte e
+--    quatro policies abaixo só fazem sentido lidas juntas. Enquanto estiveram em três
 --    arquivos, cada um declarou uma policy válida para a tabela inteira sem saber
 --    das outras — e policies permissivas SOMAM (OR). O resultado era acesso
 --    cruzado: quem tinha um painel lia e gravava o documento de todos os demais.
@@ -301,6 +303,30 @@ create policy hub_fpg_manuais_update on app_state
   using      ( id = 'fpg_manuais' and public.hub_can('fpg') )
   with check ( id = 'fpg_manuais' and public.hub_can('fpg') );
 
+-- Condomínio HPG: igual à FPG — cadastro de naturezas e movimentações manuais em dois
+-- documentos, os dois pela permissão da aba HPG.
+drop policy if exists hub_hpg_select on app_state;
+create policy hub_hpg_select on app_state
+  for select to authenticated
+  using ( id = 'hpg' and public.hub_can('hpg') );
+
+drop policy if exists hub_hpg_update on app_state;
+create policy hub_hpg_update on app_state
+  for update to authenticated
+  using      ( id = 'hpg' and public.hub_can('hpg') )
+  with check ( id = 'hpg' and public.hub_can('hpg') );
+
+drop policy if exists hub_hpg_manuais_select on app_state;
+create policy hub_hpg_manuais_select on app_state
+  for select to authenticated
+  using ( id = 'hpg_manuais' and public.hub_can('hpg') );
+
+drop policy if exists hub_hpg_manuais_update on app_state;
+create policy hub_hpg_manuais_update on app_state
+  for update to authenticated
+  using      ( id = 'hpg_manuais' and public.hub_can('hpg') )
+  with check ( id = 'hpg_manuais' and public.hub_can('hpg') );
+
 -- Carta Trimestral: os textos do CEO, a tradução e as leituras do trimestre, colados
 -- na aba pelo Arthur (decisão dele, 13/11/2026). Quem vê a aba LÊ (a carta montada
 -- precisa dos textos); só admin GRAVA.
@@ -336,6 +362,8 @@ create policy hub_carta_update on app_state
 --                           valor, motivo, criado_em, criado_por, ...}] }
 --                         — ver assets/fpg/fpg_fonte.js; o que cada tipo soma mora no
 --                         repo Automacoes (shared_fpg/manuais.py), que o job do Azure usa
+--   hpg / hpg_manuais   : os mesmos formatos de fpg / fpg_manuais — ver assets/hpg/
+--                         (hpg_dados.js, hpg_fonte.js) e shared_hpg/manuais.py
 --   carta               : { versao, trimestres: {<AAAA-QN>: {pt, en, leituras}} }
 --                         — ver assets/apresentacoes/ap_deck.js (CONTEUDO)
 --   manual_backoffice   : { versao, titulo, secoes: [{id, titulo, periodicidade, md, ...}] }
@@ -343,11 +371,12 @@ create policy hub_carta_update on app_state
 --                         na seção 11, depois de manual_editores: dependem da função que
 --                         lê essa tabela, e a função precisa existir antes da policy.
 --
--- Em tarituba, shiva, passivo e fpg, o documento vazio mantém o painel na estrutura da
+-- Em tarituba, shiva, passivo, fpg e hpg, o documento vazio mantém o painel na estrutura da
 -- planilha: o job do Azure só passa a ler o cadastro quando ele tem naturezas. O seed
 -- (gerado por `cadastro_tarituba.py` / `cadastro_shiva.py` / `cadastro_passivo.py` /
--- `cadastro_fpg.py` no repo Automacoes) só grava se a linha ainda estiver vazia. Em
--- tarituba_manuais e fpg_manuais, vazio = nenhuma movimentação.
+-- `cadastro_fpg.py` / `cadastro_hpg.py` no repo Automacoes) só grava se a linha ainda
+-- estiver vazia. Em tarituba_manuais, fpg_manuais e hpg_manuais, vazio = nenhuma
+-- movimentação.
 --
 -- Em saldo_bancario, a chave de `entradas` e `provisoes` é a QUARTA-FEIRA da
 -- semana: a projeção sempre foi de quarta a quarta, e guardar por semana preserva
@@ -367,6 +396,8 @@ insert into app_state (id, data) values
   ('passivo',             '{}'::jsonb),
   ('fpg',                 '{}'::jsonb),
   ('fpg_manuais',         '{}'::jsonb),
+  ('hpg',                 '{}'::jsonb),
+  ('hpg_manuais',         '{}'::jsonb),
   ('carta',               '{}'::jsonb),
   ('manual_backoffice',   '{}'::jsonb)
 on conflict (id) do nothing;

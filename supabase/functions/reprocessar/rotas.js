@@ -54,6 +54,7 @@ export const ROTAS = {
   shiva: AUTOMACOES,
   passivo: AUTOMACOES,
   fpg: AUTOMACOES,
+  hpg: AUTOMACOES,
   // Notas de Débito (11/2026): sem botão "Atualizar agora" — a conferência é pedida ao abrir
   // o painel, e a ação `enviar` (os e-mails marcados) vai pela mesma rota.
   notas_debito: AUTOMACOES,

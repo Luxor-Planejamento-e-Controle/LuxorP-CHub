@@ -34,6 +34,8 @@ const HUB_DATASETS = {
   passivo: null,
   // idem (sem card); o cadastro e as movimentações manuais são app_state, lidos no iframe
   fpg: null,
+  // idem (igual à FPG)
+  hpg: null,
   // idem: lote do mês, PDFs (notas_debito.*.pdf) e o carimbo do envio, baixados no iframe
   notas_debito: null,
   // idem: tabela do mês, desenho das abas, anexos e o carimbo do envio, baixados no iframe
