@@ -93,7 +93,21 @@ const ICON = {
   // recibo com a borda serrilhada: as notas de débito
   recibo:'M6 2.5h12v19l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5zM9 7.5h6M9 11h6M9 14.5h4',
   // cruz de saúde dentro do escudo: os descontos do plano de saúde
-  saude:'M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM12 9v6M9 12h6'
+  saude:'M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM12 9v6M9 12h6',
+  /* Ícones dos SETORES (as pastas do menu, na tela de setores do Início). Nenhum repete
+     o de uma aba: o setor não pode parecer um painel. */
+  // balança: orçado de um lado, realizado do outro
+  s_orcado:'M12 3.5v17M8 20.5h8M4.5 7h15M7 7l-3 7h6zM17 7l-3 7h6z',
+  // seta que entra e seta que sai: o caixa
+  s_fluxos:'M7.5 20V4M4 7.5L7.5 4 11 7.5M16.5 4v16M13 16.5l3.5 3.5 3.5-3.5',
+  // prancheta com o check: o que se confere no mês
+  s_controles:'M9 3.5h6v3H9zM7 5H5v15.5h14V5h-2M8.5 13.5l2.5 2.5 4.5-4.5',
+  // tela com o "play": o que se apresenta
+  s_apresentacoes:'M3 4h18v12H3zM12 16v4M8 20h8M10 7.5v5l4.2-2.5z',
+  // quatro quadros: o que o time toca
+  s_tarefas:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  // estante com um livro inclinado: os manuais
+  s_manuais:'M4 4h4v16H4zM10 4h4v16h-4zM15.6 5.3l3.4-.9 3.6 14.7-3.4.9z'
 };
 const ROUTES = [
   {id:'', title:'Início', sub:'Hub de Planejamento & Controle', icon:'home', render:renderHome},
@@ -163,14 +177,16 @@ const byId = id => allowed().find(r=>r.id===id) || ROUTES[0];
    Regra dele: TODO fluxo de caixa novo (como o do Tarituba) entra na pasta
    "Fluxo de Caixa". O "Fluxo de Caixa — Orçado × Realizado" do grupo fica em
    Orçado × Realizado, ao lado do DRE. */
+/* Cada pasta é também um SETOR no Início: um cartão que abre `#/setor/<pasta>` com as
+   abas dela. `icone` é a chave em ICON; pasta nova sem ícone cai no de pasta. */
 const MENU = [
   '', 'indicadores',
-  {pasta:'orcado', titulo:'Orçado × Realizado', itens:['fluxo','dre']},
-  {pasta:'fluxos', titulo:'Fluxo de Caixa', itens:['tarituba','shiva','passivo','fpg','hpg']},
-  {pasta:'controles', titulo:'Controles Financeiros', itens:['inadimplencia','vendas','saldo_bancario','controle_pagamentos','notas_debito','descontos_sulamerica']},
-  {pasta:'apresentacoes', titulo:'Apresentações', itens:['comite_fo','board_fo','carta']},
-  {pasta:'tarefas', titulo:'Kanban e Projetos', itens:['kanban','projetos','senhas']},
-  {pasta:'manuais', titulo:'Manuais', itens:['manual_backoffice']},
+  {pasta:'orcado', titulo:'Orçado × Realizado', icone:'s_orcado', itens:['fluxo','dre']},
+  {pasta:'fluxos', titulo:'Fluxo de Caixa', icone:'s_fluxos', itens:['tarituba','shiva','passivo','fpg','hpg']},
+  {pasta:'controles', titulo:'Controles Financeiros', icone:'s_controles', itens:['inadimplencia','vendas','saldo_bancario','controle_pagamentos','notas_debito','descontos_sulamerica']},
+  {pasta:'apresentacoes', titulo:'Apresentações', icone:'s_apresentacoes', itens:['comite_fo','board_fo','carta']},
+  {pasta:'tarefas', titulo:'Kanban e Projetos', icone:'s_tarefas', itens:['kanban','projetos','senhas']},
+  {pasta:'manuais', titulo:'Manuais', icone:'s_manuais', itens:['manual_backoffice']},
   'societario',
 ];
 const PASTA_ICO='M3 7.5A1.5 1.5 0 014.5 6H9.2l1.8 2h8.5A1.5 1.5 0 0121 9.5v8A1.5 1.5 0 0119.5 19h-15A1.5 1.5 0 013 17.5z';
@@ -188,7 +204,7 @@ function menuDoUsuario(){
     if(typeof m==='string'){ if(ok.has(m)){ out.push({rota:ok.get(m)}); usados.add(m); } continue; }
     const rotas=m.itens.filter(id=>ok.has(id)).map(id=>ok.get(id));
     m.itens.forEach(id=>usados.add(id));
-    if(rotas.length) out.push({pasta:m.pasta, titulo:m.titulo, rotas});
+    if(rotas.length) out.push({pasta:m.pasta, titulo:m.titulo, icone:m.icone, rotas});
   }
   for(const [id,r] of ok) if(!usados.has(id)) out.push({rota:r});
   return ordenarMenu(out);
@@ -234,12 +250,17 @@ function router(){
   clearCharts();
   // `#/kanban?card=<id>`: o que vem depois do `?` é da aba (link direto de um card)
   const [id, qs]=(location.hash.replace(/^#\/?/,'')||'').split('?');
-  const r=byId(id);
+  // `#/setor/<pasta>`: a tela do setor. Setor que o usuário não enxerga (nenhuma aba
+  // liberada lá dentro) não existe para ele: cai no Início, como uma aba qualquer.
+  const setor=id.startsWith('setor/') && setorDoUsuario(id.slice(6));
+  const r=setor ? {id, title:setor.titulo, sub:'Setor',
+                   render:el=>renderSetor(el,setor), pasta:setor.pasta}
+                : byId(id);
   document.getElementById('pageTitle').textContent=r.title;
   document.getElementById('pageSub').textContent=r.sub;
   document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#/'+id));
   // a pasta da aba aberta abre junto (link direto, Início) — e fica aberta
-  const p=pastaDe(r.id), g=p && document.querySelector(`#nav .pasta[data-pasta="${p.pasta}"]`);
+  const p=r.pasta ? {pasta:r.pasta} : pastaDe(r.id), g=p && document.querySelector(`#nav .pasta[data-pasta="${p.pasta}"]`);
   if(g && !g.classList.contains('aberta')){
     g.classList.add('aberta'); g.querySelector('.pasta-cab').setAttribute('aria-expanded','true');
     const s=pastasAbertas(); s.add(p.pasta); salvaPastas(s);
@@ -254,18 +275,58 @@ function seg(id,opts,val,cb){
 function bindSeg(id,cb){const g=document.getElementById(id);g.onclick=e=>{const b=e.target.closest('button');if(!b)return;g.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));cb();};}
 const segVal=id=>document.querySelector('#'+id+' button.on').dataset.v;
 
-/* ---- Início ---- */
-/* Os cartões seguem as pastas do menu: primeiro as abas soltas, depois uma seção por pasta. */
+/* ---- Início: setores ----
+   O Início mostra um cartão por SETOR (as pastas do menu). O setor abre a sua tela
+   (`#/setor/<pasta>`), com um cartão por aba. As abas soltas, que não têm setor, ficam
+   numa faixa de "Acesso direto" em cima dos setores. Tudo sai do menuDoUsuario: quem não tem acesso
+   a nenhuma aba de um setor não vê o setor, e aba nova aparece aqui sozinha. */
+const svgIco=(d,cls='ico')=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const SETA='M5 12h14M13 6l6 6-6 6';
+const qtdPaineis=n=>n===1?'1 painel':n+' painéis';
+const setorDoUsuario=pasta=>menuDoUsuario().find(m=>m.pasta===pasta);
+/* Dentro do setor o nome dele não precisa se repetir em cada cartão:
+   "Fluxo de Caixa — Shiva" vira "Shiva"; "DRE — Orçado × Realizado" vira "DRE". */
+function tituloNoSetor(t,setor){
+  const s=setor.titulo;
+  if(t.startsWith(s+' — ')) return t.slice(s.length+3);
+  if(t.endsWith(' — '+s))   return t.slice(0,-(s.length+3));
+  return t;
+}
+function cartaoPainel(r,titulo){
+  return `<a class="painel-card" href="#/${r.id}">
+      <span class="painel-ico">${svgIco(ICON[r.icon])}</span>
+      <span class="painel-txt"><b>${titulo||r.title}</b>${r.sub?`<small>${r.sub}</small>`:''}</span>
+      ${svgIco(SETA,'seta')}</a>`;
+}
 function renderHome(el){
-  const cartao=r=>`<a class="card hover" href="#/${r.id}">
-      <div class="card-title"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${C.orange}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[r.icon]}"/></svg><h3 style="margin:0">${r.title}</h3></div>
-      <div class="desc">${r.sub}</div></a>`;
   const menu=menuDoUsuario();
-  const soltas=menu.filter(m=>m.rota && m.rota.id).map(m=>cartao(m.rota)).join('');
-  const pastas=menu.filter(m=>m.pasta).map(m=>
-    `<h2 class="home-pasta">${m.titulo}</h2><div class="grid g-3">${m.rotas.map(cartao).join('')}</div>`).join('');
-  el.innerHTML=`<div class="hero"><h1>Planejamento &amp; Controle</h1></div>
-    ${soltas?`<div class="grid g-3">${soltas}</div>`:''}${pastas}`;
+  const setores=menu.filter(m=>m.pasta);
+  const soltas=menu.filter(m=>m.rota && m.rota.id).map(m=>m.rota);
+  const cartaoSetor=m=>{
+    const nomes=m.rotas.map(r=>tituloNoSetor(r.title,m));
+    return `<a class="setor-card" href="#/setor/${m.pasta}">
+      <span class="setor-topo">
+        <span class="setor-ico">${svgIco(ICON[m.icone]||PASTA_ICO)}</span>
+        <span class="setor-qtd">${qtdPaineis(m.rotas.length)}</span>
+      </span>
+      <h2>${m.titulo}</h2>
+      <span class="setor-itens">${nomes.join('<i>·</i>')}</span>
+      <span class="setor-abrir">Abrir ${svgIco(SETA,'seta')}</span></a>`;
+  };
+  el.innerHTML=`<div class="hero home-hero"><h1>Planejamento &amp; Controle</h1>
+      <p>Escolha um setor para ver os painéis dele.</p></div>
+    ${soltas.length?`<h2 class="home-pasta home-pasta-topo">Acesso direto</h2>
+      <div class="paineis">${soltas.map(r=>cartaoPainel(r)).join('')}</div>
+      <h2 class="home-pasta">Setores</h2>`:''}
+    <div class="setores">${setores.map(cartaoSetor).join('')}</div>`;
+}
+function renderSetor(el,setor){
+  el.innerHTML=`<a class="voltar" href="#/">${svgIco('M19 12H5M11 6l-6 6 6 6','ico')}Início</a>
+    <div class="setor-cab">
+      <span class="setor-ico">${svgIco(ICON[setor.icone]||PASTA_ICO)}</span>
+      <div><h1>${setor.titulo}</h1><p>${qtdPaineis(setor.rotas.length)}</p></div>
+    </div>
+    <div class="paineis">${setor.rotas.map(r=>cartaoPainel(r,tituloNoSetor(r.title,setor))).join('')}</div>`;
 }
 
 /* ---- Indicadores Financeiros ---- */
