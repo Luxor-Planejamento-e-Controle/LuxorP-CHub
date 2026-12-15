@@ -2,7 +2,8 @@
 
 Os dois relatórios (`Comitê_FO.pbip` e `Board_FO.pbip`) só liam planilhas que o
 fechamento do FO já grava em `LuxorControlDatabase/` no Blob e faziam a conta
-final em DAX. Este script lê AS MESMAS planilhas e refaz SÓ essa conta final —
+final em DAX. Este script lê AS MESMAS bases (o par em parquet de cada planilha, no
+mesmo Blob) e refaz SÓ essa conta final —
 cada função `s_*` diz de qual medida do PBI veio. Nada de ETL novo: se um número
 estiver errado, o lugar de corrigir é a rotina que gera a planilha.
 
@@ -22,7 +23,7 @@ Uso:
     python tools/build_apresentacoes.py --bases DIR     # lê os arquivos de uma pasta local
     python tools/build_apresentacoes.py --sem-publicado # não baixa o publicado (teste)
 
-Requer: pandas, openpyxl, pyarrow, azure-storage-blob (conn do Blob como no
+Requer: pandas, pyarrow, azure-storage-blob (conn do Blob como no
 build_data.py) e, para mesclar com o publicado, SUPABASE_URL +
 SUPABASE_SERVICE_ROLE_KEY (como no publish_hub.py).
 """
@@ -123,8 +124,9 @@ def aum_ano_anterior(d):  # "AUM Q4 2025"
 # bases
 # --------------------------------------------------------------------------
 class Bases:
-    """Lê as planilhas que o PBI lia. Do Blob por padrão; de uma pasta local com
-    `--bases` (mesmos nomes de arquivo, sem a pasta excel/ ou parquet/)."""
+    """Lê as bases que o PBI lia, no par em parquet (toda base do excel/ tem o seu em
+    parquet/; aba de planilha com várias vira `<arquivo>__<aba>.parquet`). Do Blob por
+    padrão; de uma pasta local com `--bases` (mesmos nomes de arquivo, sem a pasta parquet/)."""
 
     def __init__(self, pasta: Path | None = None):
         self.pasta = pasta
@@ -147,20 +149,10 @@ class Bases:
                             "modificado": dl.properties.last_modified.isoformat(timespec="minutes")}
         return dl.readall()
 
-    def excel(self, rel: str, aba=0) -> pd.DataFrame:
-        k = (rel, aba)
-        if k not in self._cache:
-            df = pd.read_excel(io.BytesIO(self._bytes(rel)), sheet_name=aba)
-            df.columns = [nfc(c) for c in df.columns]
-            for c in df.columns:
-                if df[c].dtype == object:
-                    df[c] = df[c].map(lambda v: nfc(v) if isinstance(v, str) else v)
-            self._cache[k] = df
-        return self._cache[k]
-
     def parquet(self, rel: str) -> pd.DataFrame:
         if rel not in self._cache:
             df = pd.read_parquet(io.BytesIO(self._bytes(rel)))
+            df.columns = [nfc(c) for c in df.columns]
             for c in df.columns:
                 if df[c].dtype == object:
                     df[c] = df[c].map(lambda v: nfc(v) if isinstance(v, str) else v)
@@ -176,14 +168,14 @@ class Bases:
     # tabelas do modelo, com o nome do PBI
     @property
     def dados(self):
-        df = self.excel("excel/group_hist_data.xlsx")
+        df = self.parquet("parquet/group_hist_data.parquet")
         df["Date"] = pd.to_datetime(df["Date"])
         df["_seg"] = df["Segment"].map(chave)
         return df
 
     @property
     def indices(self):
-        df = self.excel("excel/Indicadores_financeiros.xlsx")
+        df = self.parquet("parquet/Indicadores_financeiros.parquet")
         df = df.rename(columns={df.columns[1]: "Indice", df.columns[2]: "Data"})
         df["Data"] = pd.to_datetime(df["Data"])
         df["_ind"] = df["Indice"].map(chave)
@@ -423,7 +415,7 @@ def _cascata(itens, fim, rot_ini, rot_fim):
 
 def s_aum_participacoes(b, d, m):
     """Categorias_PartAUM[Valor_PartAUM_Q/_YTD] + NAV_Fim: participacoes_aum_pbi.xlsx."""
-    a = b.excel("excel/participacoes_aum_pbi.xlsx")
+    a = b.parquet("parquet/participacoes_aum_pbi.parquet")
     q = f"Q{(d.month - 1) // 3 + 1} {d.year}"
     cats = [("NAV Início", None), ("Return", "Return"), ("Subscriptions", "Subscriptions"),
             ("Redemptions", "Redemptions")]
@@ -489,7 +481,7 @@ def _linha(df, nome):
 
 def s_analise_ativos(b, d, m):
     """AssetsAnalysis (assets_analysis_pbi.xlsx) no trimestre."""
-    a = b.excel("excel/assets_analysis_pbi.xlsx")
+    a = b.parquet("parquet/assets_analysis_pbi.parquet")
     a = a[pd.to_datetime(a.PeriodDate) == d]
     if a.empty:
         raise SemDado("assets_analysis_pbi sem o trimestre")
@@ -512,7 +504,7 @@ LINHAS_FCF = [("Imobiliário BR", 1), ("Obras de Arte Felix Pacheco", 2), ("Tari
 
 def s_fcf(b, d, m):
     """FCF_Summary (fcf_analysis_pbi.xlsx) no trimestre."""
-    f = b.excel("excel/fcf_analysis_pbi.xlsx", "FCF_Summary")
+    f = b.parquet("parquet/fcf_analysis_pbi__FCF_Summary.parquet")
     f = f[pd.to_datetime(f.PeriodDate) == d]
     if f.empty:
         raise SemDado("fcf_analysis_pbi sem o trimestre")
@@ -530,7 +522,7 @@ def s_fcf(b, d, m):
 def s_shiva(b, d, m):
     """Categorias_ShivaWF[Valor_ShivaWF_Q/_YTD]: alvorada_waterfall_pbi.xlsx.
     O PBI pegava sempre o último período da base; aqui é o do trimestre do deck."""
-    s = b.excel("excel/alvorada_waterfall_pbi.xlsx")
+    s = b.parquet("parquet/alvorada_waterfall_pbi.parquet")
     s = s[pd.to_datetime(s.PeriodDate) == d]
     if s.empty:
         raise SemDado("alvorada_waterfall_pbi sem o trimestre")
@@ -549,7 +541,7 @@ def s_shiva(b, d, m):
 
 def s_precos_alvorada(b, d, m):
     """alvoradaprices[Price_Display]: Apr-23, todo Dec-yy e o último período até a data do deck."""
-    p = b.excel("excel/alvorada_prices_pbi.xlsx")
+    p = b.parquet("parquet/alvorada_prices_pbi.parquet")
     p = p.assign(PeriodDate=pd.to_datetime(p.PeriodDate))
     ate = p[p.PeriodDate <= d]
     if ate.empty:
@@ -576,7 +568,7 @@ LEGENDA_RECEB = ["Cattle Receivable", "Cattle Received", "Soy Receivable", "Soy 
 def s_recebiveis(b, d, m):
     """ReceivablesData: posição original (Apr-23) × a mais recente até a data do deck.
     O PBI tinha o slicer travado em 'Jun-26'; aqui é o último snapshot até o trimestre."""
-    r = b.excel("excel/alvorada_receivables_pbi.xlsx")
+    r = b.parquet("parquet/alvorada_receivables_pbi.parquet")
     r = r.assign(PeriodDate=pd.to_datetime(r.PeriodDate))
     ate = r[r.PeriodDate <= d]
     if ate.empty:
@@ -669,7 +661,7 @@ CORES_NAV = {"Luxor Agro": "FFC866", "Mangalarga": "31859C", "Luxor Participaç�
 
 def s_nav_crescimento(b, d, m):
     """NAV_Board (nav_growth_by_month.xlsx) com ReferenceDate = data do deck."""
-    n = b.excel("excel/nav_growth_by_month.xlsx")
+    n = b.parquet("parquet/nav_growth_by_month.parquet")
     n = n[pd.to_datetime(n.ReferenceDate) == d]
     if n.empty:
         raise SemDado("nav_growth_by_month sem a data")
@@ -691,7 +683,7 @@ def s_nav_crescimento(b, d, m):
 
 def s_resultado_patrimonial(b, d, m):
     """EvPatrimonialResult (patrimonial_result_yearly.xlsx) com ReferenceDate = data do deck."""
-    e = b.excel("excel/patrimonial_result_yearly.xlsx")
+    e = b.parquet("parquet/patrimonial_result_yearly.parquet")
     e = e[pd.to_datetime(e.ReferenceDate) == d].sort_values("Order")
     if e.empty:
         raise SemDado("patrimonial_result_yearly sem a data")
@@ -734,8 +726,8 @@ CORES_LEV = {"Mangalarga D/E": "F2A900", "Luxor USA D/E": "CC3333", "Luxor Group
 
 def s_alavancagem_custo(b, d, m):
     """Series/Kd (leverage_debt_cost.xlsx) até o período do deck (o PBI usava o slicer SlicerLev)."""
-    s = b.excel("excel/leverage_debt_cost.xlsx", "Series")
-    k = b.excel("excel/leverage_debt_cost.xlsx", "Kd")
+    s = b.parquet("parquet/leverage_debt_cost__Series.parquet")
+    k = b.parquet("parquet/leverage_debt_cost__Kd.parquet")
     sel = d.year * 100 + d.month
     s = s[s.PeriodOrder <= sel]
     if s.empty or s.PeriodOrder.max() != sel:
@@ -762,7 +754,7 @@ TOTAIS_INVEST = {"Total Co-Investors", "Luxor Group Equity", "Luxor Group Asset"
 
 def s_investidores(b, d, m):
     """coinvestors (hist_report_data.xlsx), em BRL e USD — a tela troca a moeda."""
-    c = b.excel("excel/hist_report_data.xlsx", "coinvestors")
+    c = b.parquet("parquet/hist_report_data__coinvestors.parquet")
     c = c[pd.to_datetime(c.Ref_Date) == d]
     if c.empty:
         raise SemDado("hist_report_data/coinvestors sem a data")
@@ -866,7 +858,7 @@ NOTAS_HIGHLIGHTS = {
 def s_receita_segmento(b, d, m):
     """fato_slide1_segmento (FC_Slides.xlsx). A coluna YoY % do PBI não estava ligada a
     campo nenhum e saía vazia; aqui vem da coluna YoY da base."""
-    f = b.excel("excel/FC_Slides.xlsx", "fato_slide1_segmento")
+    f = b.parquet("parquet/FC_Slides__fato_slide1_segmento.parquet")
     f = f[pd.to_datetime(f.DataFechamento) == d]
     if f.empty:
         raise SemDado("FC_Slides sem o fechamento")
@@ -881,7 +873,7 @@ def s_receita_segmento(b, d, m):
 
 def s_receita_manga(b, d, m):
     """fato_slide2_mangalarga (FC_Slides.xlsx)."""
-    f = b.excel("excel/FC_Slides.xlsx", "fato_slide2_mangalarga")
+    f = b.parquet("parquet/FC_Slides__fato_slide2_mangalarga.parquet")
     f = f[pd.to_datetime(f.DataFechamento) == d]
     if f.empty:
         raise SemDado("FC_Slides sem o fechamento")
@@ -937,7 +929,7 @@ def s_carta_proposito(b, d, m):
 def s_carta_retornos(b, d, m):
     """Página 4: Retorno do Grupo Luxor vs IPCA (PBI "Carta trimestral",
     Categorias_FO_IPCA) e Retorno por Portfolio (o Total Return by Portfolio do Comitê)."""
-    sr = b.excel("excel/hist_report_data.xlsx", "segment_returns")
+    sr = b.parquet("parquet/hist_report_data__segment_returns.parquet")
     x = sr[(pd.to_datetime(sr.Ref_Date) == d) & (sr.Segment.map(chave) == chave("Resultado_Patrimonial"))]["36M"]
     if x.empty or pd.isna(x.iloc[0]):
         raise SemDado("hist_report_data/segment_returns sem o 36M do Resultado_Patrimonial")
@@ -1056,7 +1048,7 @@ def main():
     ap.add_argument("--refazer", action="store_true",
                     help="permite regerar um trimestre que não é o mais recente do publicado")
     ap.add_argument("--desde", help="carga inicial: gera todos os trimestres desde AAAA-QN até o último")
-    ap.add_argument("--bases", type=Path, help="pasta local com as planilhas (em vez do Blob)")
+    ap.add_argument("--bases", type=Path, help="pasta local com os parquets (em vez do Blob)")
     ap.add_argument("--sem-publicado", action="store_true", help="não mescla com o publicado (teste)")
     a = ap.parse_args()
     a.decks = a.decks or list(DECKS)
