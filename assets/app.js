@@ -76,6 +76,9 @@ const ICON = {
   celeiro:'M3 21V10l9-6 9 6v11M2 21h20M9 21v-6h6v6M9 11h6',
   // Condomínio HPG (o Haras): ferradura, pela mesma regra (nem `celeiro`, que é a fazenda)
   ferradura:'M6 3v8a6 6 0 0 0 12 0V3M4.5 3h3M16.5 3h3',
+  // Family Office: duas pessoas, pela mesma regra (nem `board`, que tem a mesa)
+  familia:'M5 8a2.5 2.5 0 105 0 2.5 2.5 0 00-5 0M14 8a2.5 2.5 0 105 0 2.5 2.5 0 00-5 0'
+          + 'M2.5 19c0-3 2-5 5-5s5 2 5 5M11.5 19c0-3 2-5 5-5s5 2 5 5',
   // três colunas de cards de alturas diferentes: o board, e não o checklist de `proj`
   kanban:'M4 4h4.5v16H4zM9.75 4h4.5v10h-4.5zM15.5 4H20v13h-4.5z',
   // cadeado: a aba de Senhas
@@ -126,6 +129,7 @@ const ROUTES = [
   {id:'passivo', title:'Fluxo de Caixa — Passivo Hoteleiro', sub:'Orçado × realizado do passivo hoteleiro, mês a mês', icon:'hotel', render:renderPassivo},
   {id:'fpg', title:'Fluxo de Caixa — FPG', sub:'Orçado × realizado da Fazenda Pao Grande, mês a mês', icon:'celeiro', render:renderFpg},
   {id:'hpg', title:'Fluxo de Caixa — Condomínio HPG', sub:'Orçado × realizado do Haras, mês a mês', icon:'ferradura', render:renderHpg},
+  {id:'fo', title:'Fluxo de Caixa — Family Office', sub:'Orçado × realizado do Family Office, mês a mês', icon:'familia', render:renderFo},
   {id:'kanban', title:'Kanban Planejamento, Controle e Concierge', sub:'Tarefas do time: a fazer, em andamento, bloqueadas e feitas', icon:'kanban', render:renderKanban},
   {id:'senhas', title:'Senhas P&C', sub:'Listagem de senhas do P&C, aberta com a senha mestra', icon:'senhas', render:renderSenhas},
   {id:'societario', title:'Jurídico e Societário', sub:'Empresas, sócios, procurações, advogados e processos do Grupo Luxor', icon:'org', render:renderSocietario},
@@ -152,6 +156,7 @@ function temDado(id, hub){
   if(id==='passivo') return true;                 // idem
   if(id==='fpg') return true;                     // idem
   if(id==='hpg') return true;                     // idem
+  if(id==='fo') return true;                      // idem
   if(id==='notas_debito') return true;            // idem: lote e PDFs do bucket, no iframe
   if(id==='descontos_sulamerica') return true;    // idem: tabela, desenho e anexos do bucket, no iframe
   if(id==='kanban') return true;                  // tabelas kanban_* direto do Postgres
@@ -182,7 +187,7 @@ const byId = id => allowed().find(r=>r.id===id) || ROUTES[0];
 const MENU = [
   '', 'indicadores',
   {pasta:'orcado', titulo:'Orçado × Realizado', icone:'s_orcado', itens:['fluxo','dre']},
-  {pasta:'fluxos', titulo:'Fluxo de Caixa', icone:'s_fluxos', itens:['tarituba','shiva','passivo','fpg','hpg']},
+  {pasta:'fluxos', titulo:'Fluxo de Caixa', icone:'s_fluxos', itens:['tarituba','shiva','passivo','fpg','hpg','fo']},
   {pasta:'controles', titulo:'Controles Financeiros', icone:'s_controles', itens:['inadimplencia','vendas','saldo_bancario','controle_pagamentos','notas_debito','descontos_sulamerica']},
   {pasta:'apresentacoes', titulo:'Apresentações', icone:'s_apresentacoes', itens:['comite_fo','board_fo','carta']},
   {pasta:'tarefas', titulo:'Kanban e Projetos', icone:'s_tarefas', itens:['kanban','projetos','senhas']},
@@ -1185,6 +1190,14 @@ function renderFpg(el){
 function renderHpg(el){
   el.classList.add('flush');
   el.innerHTML=`<iframe class="embed" src="assets/hpg/index.html" title="Fluxo de Caixa — Condomínio HPG"></iframe>`;
+}
+
+/* ---- Fluxo de Caixa Family Office (igual ao HPG: sem card; cadastro em app_state 'fo' e
+   movimentações manuais em 'fo_manuais'). Três empresas do Bimer; o ramo tem salário e
+   pró-labore de sócios, então o acesso (hub_can('fo')) é dado a dedo. ---- */
+function renderFo(el){
+  el.classList.add('flush');
+  el.innerHTML=`<iframe class="embed" src="assets/fo/index.html" title="Fluxo de Caixa — Family Office"></iframe>`;
 }
 
 /* ---- Notas de Débito (11/2026) ----
