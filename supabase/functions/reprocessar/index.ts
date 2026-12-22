@@ -51,6 +51,15 @@ const ORIGENS = (Deno.env.get('HUB_ORIGENS') ?? '*')
 const CABECALHOS_PADRAO = 'authorization, content-type, apikey, x-client-info, ' +
   'x-supabase-api-version'
 
+/* Quanto esperar o Azure ENFILEIRAR o pedido. Com o app quente leva menos de 1 s, mas o
+ * Function App é Flex Consumption: numa instância fria, o worker Python importa as
+ * automações todas antes de atender, e isso já passou de 20 s — em 22/12/2026 o "Enviar
+ * e-mail" da SulAmérica caiu em "Signal timed out" com o pedido nunca chegando à fila.
+ * 140 s é o máximo com folga: o Supabase corta com 504 qualquer Edge Function que fique
+ * 150 s sem responder (em todos os planos), e aí quem clicou veria um "non-2xx" genérico
+ * em vez da mensagem abaixo. Não subir para perto de 150. */
+const AZURE_ESPERA_MS = 140_000
+
 function cors(req: Request): Record<string, string> {
   const origem = req.headers.get('Origin') ?? ''
   const permitida = ORIGENS.includes('*') ? '*'
@@ -149,13 +158,17 @@ Deno.serve(async (req: Request) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-functions-key': chave },
       body: JSON.stringify({ painel, acao, mes, nomes, pedido_por: usuario.user.email }),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(AZURE_ESPERA_MS),
     })
   } catch (e) {
-    // O Azure só ENFILEIRA nesta chamada, então ela é rápida; se nem isso respondeu,
-    // o pedido não entrou e quem clicou precisa saber — não pode ficar esperando um
-    // resultado que nunca vem.
-    return json(req, { erro: `Azure não respondeu: ${e}` }, 502)
+    // Desistir aqui não cancela nada no Azure: se ele estava só acordando, pode ainda
+    // enfileirar depois. Por isso a mensagem não afirma que o pedido se perdeu — manda
+    // conferir antes de repetir. (Repetir é seguro nos envios de e-mail: a trava do mês,
+    // no Azure, recusa o segundo.)
+    return json(req, {
+      erro: `o Azure não respondeu em ${AZURE_ESPERA_MS / 1000} s (${e}). Recarregue a ` +
+        'página daqui a alguns minutos para ver se o pedido entrou antes de tentar de novo.',
+    }, 502)
   }
 
   const texto = await resposta.text()
