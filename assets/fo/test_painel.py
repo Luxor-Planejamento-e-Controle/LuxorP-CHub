@@ -134,6 +134,7 @@ class Estado:
         self.conflito = False       # outra pessoa gravou no meio do caminho
         self.arquivos = []          # o que foi pedido ao bucket
         self.lidos = []             # ids de app_state pedidos
+        self.edita = True           # hub_can('fo_edicao'): tem a permissão de editar
 
 
 def _id_pedido(url):
@@ -170,6 +171,12 @@ def _abrir(caso, estado, pagina="resumo"):
             return route.fulfill(status=202, content_type="application/json",
                                  headers={"Access-Control-Allow-Origin": "*"},
                                  body=json.dumps({"aceito": True}))
+        if "/rest/v1/rpc/hub_can" in url:
+            # só 'fo_edicao' é perguntado pela tela; ver o painel já é o próprio acesso
+            dash = json.loads(request.post_data or "{}").get("dash")
+            pode = estado.edita if dash == "fo_edicao" else True
+            return route.fulfill(status=200, content_type="application/json",
+                                 body=json.dumps(pode))
         if "/rest/v1/app_state" in url:
             doc_id = _id_pedido(url)
             if doc_id not in estado.docs:
@@ -300,6 +307,23 @@ class TestPainelFo(_ComNavegador):
         self.assertFalse(pg.is_visible("#btn-atualizar"))
         self.assertFalse(pg.is_visible("#btn-cadastro"))
         self.assertFalse(pg.is_visible("#btn-manuais"))
+        pg.close()
+
+    def test_8_quem_so_ve_nao_tem_botao_de_edicao(self):
+        # 'fo' sem 'fo_edicao' (22/12/2026): lê o painel, mas cadastro, movimentações e o
+        # "Classificar" dos pendentes somem — a policy de update recusaria a gravação
+        est = Estado()
+        est.edita = False
+        est.painel["pendentes"] = [PENDENTE]
+        pg, erros = _abrir(self, est)
+        self.assertEqual(erros, [])
+        self.assertIn("2026", pg.text_content("#sub"))
+        self.assertTrue(pg.is_visible("#btn-atualizar"))
+        self.assertFalse(pg.is_visible("#btn-cadastro"))
+        self.assertFalse(pg.is_visible("#btn-manuais"))
+        self.assertIn("fora do cadastro", pg.text_content("#banner-slot"))
+        self.assertEqual(pg.locator("#btn-pend-cadastro").count(), 0)
+        self.assertEqual(est.lidos, [], "sem edição, nem cadastro nem movimentações são lidos")
         pg.close()
 
     def test_7_resumo_encadeia_grupos_de_niveis_diferentes(self):

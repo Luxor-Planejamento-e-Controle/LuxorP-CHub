@@ -37,7 +37,7 @@ create table if not exists user_dashboard_access (
   email      text not null references allowed_users(email) on update cascade on delete cascade,
   dashboard  text not null check (dashboard in
                ('indicadores','dre','inadimplencia','vendas','projetos','fluxo','participacoes','plantel',
-                'saldo_bancario','controle_pagamentos','tarituba','shiva','passivo','fpg','hpg','fo','kanban','societario','comite_fo','board_fo','carta','processos','societario_envio','senhas','manual_backoffice','notas_debito','descontos_sulamerica')),
+                'saldo_bancario','controle_pagamentos','tarituba','shiva','passivo','fpg','hpg','fo','fo_edicao','kanban','societario','comite_fo','board_fo','carta','processos','societario_envio','senhas','manual_backoffice','notas_debito','descontos_sulamerica')),
   granted_at timestamptz not null default now(),
   primary key (email, dashboard)
 );
@@ -54,7 +54,7 @@ alter table user_dashboard_access drop constraint if exists user_dashboard_acces
 alter table user_dashboard_access add constraint user_dashboard_access_dashboard_check
   check (dashboard in
           ('indicadores','dre','inadimplencia','vendas','projetos','fluxo','participacoes','plantel',
-           'saldo_bancario','controle_pagamentos','tarituba','shiva','passivo','fpg','hpg','fo','kanban','societario','comite_fo','board_fo','carta','processos','societario_envio','senhas','manual_backoffice','notas_debito','descontos_sulamerica'));
+           'saldo_bancario','controle_pagamentos','tarituba','shiva','passivo','fpg','hpg','fo','fo_edicao','kanban','societario','comite_fo','board_fo','carta','processos','societario_envio','senhas','manual_backoffice','notas_debito','descontos_sulamerica'));
 
 -- ---------------------------------------------------------------------
 -- 3) Helpers. SECURITY DEFINER para as policies não recursarem na própria
@@ -330,8 +330,11 @@ create policy hub_hpg_manuais_update on app_state
   with check ( id = 'hpg_manuais' and public.hub_can('hpg') );
 
 -- Family Office: igual ao HPG — cadastro de naturezas e movimentações manuais em dois
--- documentos, os dois pela permissão da aba FO. O ramo tem salário, pró-labore e bônus de
--- sócios: quem recebe hub_can('fo') vê e edita os dois.
+-- documentos. O ramo tem salário, pró-labore e bônus de sócios, então VER e EDITAR são
+-- permissões separadas (decisão do Arthur, 22/12/2026), as duas em user_dashboard_access:
+--   'fo'         vê a aba, o fo.json e os dois documentos (e dispara o "Atualizar agora");
+--   'fo_edicao'  grava o cadastro e as movimentações — mesmo padrão de 'societario_envio'.
+-- Quem tem só 'fo' lê; o update dele não passa pela policy e volta sem linha.
 drop policy if exists hub_fo_select on app_state;
 create policy hub_fo_select on app_state
   for select to authenticated
@@ -340,8 +343,8 @@ create policy hub_fo_select on app_state
 drop policy if exists hub_fo_update on app_state;
 create policy hub_fo_update on app_state
   for update to authenticated
-  using      ( id = 'fo' and public.hub_can('fo') )
-  with check ( id = 'fo' and public.hub_can('fo') );
+  using      ( id = 'fo' and public.hub_can('fo_edicao') )
+  with check ( id = 'fo' and public.hub_can('fo_edicao') );
 
 drop policy if exists hub_fo_manuais_select on app_state;
 create policy hub_fo_manuais_select on app_state
@@ -351,8 +354,8 @@ create policy hub_fo_manuais_select on app_state
 drop policy if exists hub_fo_manuais_update on app_state;
 create policy hub_fo_manuais_update on app_state
   for update to authenticated
-  using      ( id = 'fo_manuais' and public.hub_can('fo') )
-  with check ( id = 'fo_manuais' and public.hub_can('fo') );
+  using      ( id = 'fo_manuais' and public.hub_can('fo_edicao') )
+  with check ( id = 'fo_manuais' and public.hub_can('fo_edicao') );
 
 -- Carta Trimestral: os textos do CEO, a tradução e as leituras do trimestre, colados
 -- na aba pelo Arthur (decisão dele, 13/11/2026). Quem vê a aba LÊ (a carta montada

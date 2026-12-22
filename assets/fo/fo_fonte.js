@@ -323,6 +323,17 @@ window.FO_HUB = (function () {
     });
   }
 
+  /* Editar (cadastro e movimentações) é permissão SEPARADA de ver (22/12/2026): o ramo tem
+   * salário, pró-labore e bônus de sócios. Quem tem só 'fo' lê o painel e não vê os botões
+   * de edição — a policy de update já recusa, mas sem isto a tela deixava editar e, ao
+   * gravar, dizia "outra pessoa gravou". Dúvida (sem sessão, erro de rede) = sem edição. */
+  async function podeEditar() {
+    try {
+      var r = await cliente().rpc('hub_can', { dash: 'fo_edicao' });
+      return !r.error && r.data === true;
+    } catch (e) { return false; }
+  }
+
   async function boot() {
     /* file:// (demo local do hub, ver CONTRIBUTING): sem sessão e sem bucket — o dado vem
      * de ../data/fo.js (`window.FO_DATA = {...}`), que é git-ignorado, se alguém o tiver
@@ -334,6 +345,7 @@ window.FO_HUB = (function () {
      * que faz a PRIMEIRA publicação. Ligado só depois do dado, ele aparecia na tela de
      * "Painel indisponível" e não fazia nada. */
     ligarAtualizar();
+    var edicao = podeEditar();    // em paralelo com o download do painel
     if (!window.FO_DATA) {
       try {
         window.FO_DATA = await baixar(ARQ);
@@ -344,13 +356,20 @@ window.FO_HUB = (function () {
         return;
       }
     }
+    /* Sem 'fo_edicao', o app.js recebe o FO_HUB sem as duas telas: ele já esconde
+     * "Editar cadastro", "Movimentações" e o "Classificar" dos pendentes quando elas
+     * não existem (é a mesma regra do painel solto, sem onde gravar). */
+    if (!(await edicao)) { api.abrirCadastro = null; api.abrirManuais = null; }
     await script('app.js');
   }
+
+  // montado ANTES do boot: é este objeto que o boot ajusta e o app.js lê como FO_HUB
+  var api = { cliente: cliente, abrirCadastro: abrirCadastro, abrirManuais: abrirManuais,
+              // para o teste do painel conferir o carimbo sem o Supabase
+              _carimbar: carimbar, _problemas: problemas };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 
-  return { cliente: cliente, abrirCadastro: abrirCadastro, abrirManuais: abrirManuais,
-           // para o teste do painel conferir o carimbo sem o Supabase
-           _carimbar: carimbar, _problemas: problemas };
+  return api;
 })();
