@@ -392,5 +392,106 @@ class TestCadastroNaturezas(_ComNavegador):
         self.assertEqual(self.erros, [])
 
 
+# acento, &, aspas e sinais de menor/maior: na tela têm de sair exatamente assim
+TEXTO = "Café & Cia \"Ltda\" d'Água <b class=\"teste-texto\">x</b>"
+
+
+def _payload_com_texto():
+    """`_payload()` com TEXTO em todo campo de texto livre que o painel mostra."""
+    p = _payload()
+    for n in p["nat"]:
+        n["nome"], n["nome_bimer"] = "NAT " + TEXTO, "BIMER " + TEXTO
+    p["nat"].append(dict(p["nat"][2], cod=OUT[:-2] + "98", nome="ORFA " + TEXTO, na_planilha=False))
+    for aba in ("receitas", "despesas"):
+        for no in p["estrutura"][aba]:
+            no["nome"] = ("GRUPO " if no["tipo"] == "grupo" else "NAT ") + no["nome"] + TEXTO
+        for linha in p["resumo"][aba]:
+            linha["rotulo"] += TEXTO
+            if "grupo" in linha["ref"]:
+                linha["ref"]["grupo"] = "GRUPO " + linha["ref"]["grupo"] + TEXTO
+    for c in p["saldos"]["contas"]:
+        c["nome"] += TEXTO
+    p["saldos"]["rotulo_total"] += TEXTO
+    p["detalhe"] = [{"cod": DESP, "mes": 1, "valor": -300.0, "data_baixa": "2026-01-15",
+                     "titulo": "TIT " + TEXTO, "fornecedor": "FORN " + TEXTO,
+                     "observacao": "OBS " + TEXTO, "centro": "CENTRO " + TEXTO,
+                     "cod_bimer": "000009"}]
+    p["orc_itens"] = [{"cod": DESP, "descricao": "DESC " + TEXTO, "contraparte": "CONTRA " + TEXTO,
+                       "parcelas": 12, "meses": [-300.0] * 12}]
+    p["avisos"] = [{"tipo": "aviso-de-teste", "msg": "AVISO " + TEXTO}]
+    p["pendentes"] = [dict(PENDENTE, nome="PEND " + TEXTO)]
+    return p
+
+
+class TestTextoComoTexto(_ComNavegador):
+    """Texto do Bimer, da planilha e do cadastro aparece na tela como foi escrito."""
+
+    def abrir(self):
+        est = Estado()
+        est.painel = _payload_com_texto()
+        pg, erros = _abrir(self, est)
+        self.addCleanup(pg.close)
+        self.erros, self.est = erros, est
+        return pg
+
+    def conferir(self, pg, seletor, esperado):
+        """Um elemento de `seletor` mostra `esperado` e nada do texto virou elemento."""
+        textos = [t.strip() for t in pg.eval_on_selector_all(seletor, "xs => xs.map(x => x.textContent)")]
+        self.assertTrue(any(esperado in t for t in textos), f"{esperado!r} não está em {textos!r}")
+        self.assertEqual(pg.query_selector_all(".teste-texto"), [], seletor)
+
+    def pagina(self, pg, n):
+        pg.click(f"#nav-pag button:nth-child({n})")
+        pg.wait_for_timeout(300)
+
+    def test_1_paginas_do_painel(self):
+        pg = self.abrir()
+        # o grupo mais fundo de cada aba: só aparece com a árvore toda aberta
+        grupo = {aba: [no["nome"] for no in self.est.painel["estrutura"][aba] if no["tipo"] == "grupo"][-1]
+                 for aba in ("receitas", "despesas")}
+
+        self.conferir(pg, "#view td.l", self.est.painel["resumo"]["receitas"][0]["rotulo"])
+        self.conferir(pg, "#view td.l", self.est.painel["saldos"]["rotulo_total"])
+        self.conferir(pg, "#b-avisos .note", "AVISO " + TEXTO)
+        self.conferir(pg, "#banner-slot", "PEND " + TEXTO)
+
+        self.pagina(pg, 2)      # Resumo Simplificado: abre os grupos até não sobrar nenhum fechado
+        for _ in range(12):
+            if not pg.query_selector('td.expandivel[aria-expanded="false"]'):
+                break
+            pg.click('td.expandivel[aria-expanded="false"]')
+        self.conferir(pg, "td.expandivel", grupo["despesas"])
+        self.conferir(pg, "tr.nat td.l", "NAT " + TEXTO)
+
+        for n, aba in ((3, "receitas"), (4, "despesas")):
+            self.pagina(pg, n)
+            self.conferir(pg, "tr.grp td.l", grupo[aba])
+            self.conferir(pg, "tr.nat .nome", "NAT " + TEXTO)
+            self.conferir(pg, ".kpi .sub", "NAT " + TEXTO)     # maior linha do período
+        self.conferir(pg, "#view .hint b", "ORFA " + TEXTO)
+
+        # detalhe da célula, ainda em Despesas: lançamentos e itens do orçamento
+        for tipo, campos in (("real", {".d-tit": "TIT ", ".d-forn": "FORN ", ".d-obs": "OBS "}),
+                             ("orc", {".d-tit": "DESC ", ".d-forn": "CONTRA "})):
+            pg.click(f'td.clic[data-cod="{DESP}"][data-tipo="{tipo}"]')
+            pg.wait_for_timeout(300)
+            for seletor, prefixo in campos.items():
+                self.conferir(pg, ".lanc " + seletor, prefixo + TEXTO)
+                self.assertEqual(pg.get_attribute(".lanc " + seletor, "title"), prefixo + TEXTO)
+        self.assertEqual(self.erros, [])
+
+    def test_2_cadastro(self):
+        pg = self.abrir()
+        doc = _cadastro()
+        for n in doc["naturezas"]:
+            n["nome"] = "NAT " + TEXTO
+        self.est.cadastro = doc
+        pg.click("#btn-cadastro")
+        pg.wait_for_selector("#pcTabNats")
+        self.assertEqual(pg.input_value("#pcTabNats input[data-campo='nome']"), "NAT " + TEXTO)
+        self.conferir(pg, ".card.destaque td", "PEND " + TEXTO)
+        self.assertEqual(self.erros, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
