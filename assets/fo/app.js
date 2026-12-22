@@ -410,18 +410,25 @@ function formSaldo(mes) {
      aviso prometia "pode ser apagado" e o botão não existia. */
   const local = lerLocais()[mes];
   const totalLocal = local ? totalContas(local) : null;
-  const campo = (id, rot, v) => `
+  const campo = (id, rot, v, usd) => `
     <label class="f-campo"><span>${esc(rot)}</span>
-      <input type="text" inputmode="decimal" id="sld-${id}" data-conta="${id}"
+      <input type="text" inputmode="decimal" id="sld-${id}" data-conta="${id}"${usd ? ' data-usd="1"' : ''}
              value="${v == null ? '' : fmt.n(v)}" placeholder="0,00"></label>`;
   /* a conta em dólar pede o US$ quando há câmbio do mês (o R$ sai de US$ × câmbio, como na
-     planilha); sem câmbio ainda, pede o R$ direto e avisa */
+     planilha); sem câmbio ainda, pede o R$ direto e avisa.
+     Saldo salvo ANTES de sair o câmbio (revisão do Arthur, 22/12/2026) tem o R$ e não tem o
+     US$: o campo em US$ reabria vazio e salvar de novo gravava zero. Ele continua em R$ —
+     para passar ao US$, Apagar e lançar de novo. Quem converte é o `valoresDoForm`, e só o
+     campo marcado `data-usd`. */
   const fx = cambioDe(mes);
   const campoConta = c => {
     const rot = nomeCurto(c.nome).replace(/^Saldo\s+/i, '');
-    if (c !== CONTA_USD) return campo(c.id, rot, (atual.valores || {})[c.id]);
-    if (!fx) return campo(c.id, rot + ' (R$ — câmbio do mês ainda não saiu)', (atual.valores || {})[c.id]);
-    return campo(c.id, rot + ` (US$ × ${fmt.fx(fx)})`, (atual.valores_usd || {})[c.id]);
+    const rs = (atual.valores || {})[c.id], us = (atual.valores_usd || {})[c.id];
+    if (c !== CONTA_USD) return campo(c.id, rot, rs);
+    if (!fx) return campo(c.id, rot + ' (R$ — câmbio do mês ainda não saiu)', rs);
+    if (rs != null && us == null)
+      return campo(c.id, rot + ' (R$ — salvo antes do câmbio; para usar US$, Apagar e lançar de novo)', rs);
+    return campo(c.id, rot + ` (US$ × ${fmt.fx(fx)})`, us, true);
   };
   return `<div class="card form-saldo" id="form-saldo">
     <div class="card-title"><div>
@@ -839,11 +846,14 @@ function pagResumo(el) {
 
   const campoValor = id => parseValor((document.getElementById('sld-' + id) || {}).value);
   /* os valores do formulário em R$ por conta; a conta em dólar, com câmbio do mês, foi
-     digitada em US$ e vira US$ × câmbio SEM arredondar (como a planilha) — o US$ vai junto */
+     digitada em US$ e vira US$ × câmbio SEM arredondar (como a planilha) — o US$ vai junto.
+     Só quando o campo É o de US$ (`data-usd`, ver `formSaldo`): o saldo salvo antes do
+     câmbio reabre em R$ e volta em R$. */
   const valoresDoForm = () => {
     const v = {}, fx = cambioDe(S.formMes);
     CONTAS.forEach(c => { v[c.id] = campoValor(c.id); });
-    if (CONTA_USD && fx) {
+    const campoUsd = CONTA_USD && document.getElementById('sld-' + CONTA_USD.id);
+    if (fx && campoUsd && campoUsd.dataset.usd) {
       v.__usd = { [CONTA_USD.id]: v[CONTA_USD.id] };
       v[CONTA_USD.id] = v[CONTA_USD.id] * fx;
     }
@@ -1446,11 +1456,24 @@ function linhasResumo(aba) {
   return out;
 }
 
-/* Naturezas das linhas de dedução do Resumo (`secao: "deducoes"` — os impostos sobre o
-   faturamento, que a aba tira da Receita Total para chegar na Receita Líquida). */
+/* Naturezas de dedução: as das linhas de dedução do Resumo (`secao: "deducoes"` — os impostos
+   sobre o faturamento, que a aba tira da Receita Total para chegar na Receita Líquida) e TODAS
+   as outras da mesma raiz da aba Receitas ("Impostos - (Deduções)").
+   A raiz entra por causa do imposto novo (revisão do Arthur, 22/12/2026): cadastrado nessa
+   raiz e sem linha no Resumo, ele ficava fora das deduções — a Receita Total caía o valor dele
+   e, no Simplificado, sumiam as linhas Impostos e Receita Líquida (a raiz deixava de ser "só
+   dedução"). Raiz com natureza numa linha do Resumo SEM `secao` não entra: aquilo é receita. */
 function codsDeducao() {
-  const out = new Set();
-  linhasResumo('receitas').filter(g => g.secao === 'deducoes').forEach(g => g.cods.forEach(c => out.add(c)));
+  const out = new Set(), receita = new Set();
+  linhasResumo('receitas').forEach(g => g.cods.forEach(c => (g.secao === 'deducoes' ? out : receita).add(c)));
+  const lista = (D.estrutura && D.estrutura.receitas) || [];
+  lista.forEach((n, i) => {
+    if (n.nivel !== 0) return;
+    const cods = [];
+    for (let j = i + 1; j < lista.length && lista[j].nivel > 0; j++)
+      if (lista[j].tipo === 'natureza') cods.push(lista[j].cod);
+    if (cods.some(c => out.has(c)) && !cods.some(c => receita.has(c))) cods.forEach(c => out.add(c));
+  });
   return out;
 }
 

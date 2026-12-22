@@ -103,7 +103,8 @@ window.FO_HUB = (function () {
 
   /* ------------------------------------------------ cadastro de naturezas
    *
-   * `app_state`, id 'fo' — policy por hub_can('fo'): quem vê a aba edita, como no Tarituba.
+   * `app_state`, id 'fo' — LER pede hub_can('fo') e GRAVAR pede hub_can('fo_edicao'): ver a
+   * aba não dá edição (22/12/2026, ver `podeEditar` e o hub_schema.sql).
    * O job do Azure lê este documento com a service_role e monta o painel a partir dele (vazio
    * = estrutura da planilha).
    *
@@ -185,7 +186,8 @@ window.FO_HUB = (function () {
 
   /* ------------------------------------------------ movimentações manuais
    *
-   * `app_state`, id 'fo_manuais' — {versao, movimentos: [...]}; mesma policy e a mesma
+   * `app_state`, id 'fo_manuais' — {versao, movimentos: [...]}; as mesmas policies (ler 'fo',
+   * gravar 'fo_edicao') e a mesma
    * guarda de versão do cadastro. As regras do que cada tipo soma moram no repo Automacoes
    * (`shared_fo/manuais.py`), que o job usa; aqui só o que o abrir_painel.py faz ao gravar:
    * conferir a forma e carimbar. A tela não deixa escolher natureza nem mês fora da lista,

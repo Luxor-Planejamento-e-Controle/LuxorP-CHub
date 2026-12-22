@@ -183,11 +183,11 @@ window.FO_MANUAIS = (function () {
       '<div class="tt-cad-topo"><button type="button" class="btn-ghost" id="mnVoltar">← Voltar ao painel</button>' +
         '<h2>Movimentações manuais</h2></div>' +
       '<div class="banner"><div><b>O que se lança aqui entra no realizado</b>, nas naturezas, junto com os ' +
-        'lançamentos dos relatórios do Bimer — e com isso no Resumo, no Confronto e no check do DRE. ' +
+        'lançamentos dos relatórios do Bimer — e com isso no Resumo e no Confronto. ' +
         'No detalhe de cada célula aparece marcado como <b>manual</b>. Cada movimentação grava na hora, com ' +
         'o seu usuário e a data. Só dá para lançar em mês que já tem realizado.' +
         (ctx.remonta ? '' : ' O painel é montado no Azure: o que você gravar aqui aparece na <b>próxima ' +
-          'publicação</b> (segunda às 10h30) ou agora, pelo <b>Atualizar agora</b>.') + '</div></div>' +
+          'publicação</b> (segunda às 11h30) ou agora, pelo <b>Atualizar agora</b>.') + '</div></div>' +
       (erro ? '<div class="erro-box"></div>' : '') +
       '<div class="card"><div class="card-title"><div><h2>Nova movimentação</h2></div></div>' +
         '<div class="mn-tipos">' + Object.keys(TIPOS).map(function (t) {

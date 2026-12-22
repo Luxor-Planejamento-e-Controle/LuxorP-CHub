@@ -134,7 +134,8 @@ class Estado:
         self.conflito = False       # outra pessoa gravou no meio do caminho
         self.arquivos = []          # o que foi pedido ao bucket
         self.lidos = []             # ids de app_state pedidos
-        self.edita = True           # hub_can('fo_edicao'): tem a permissão de editar
+        self.edita = True           # hub_can('fo_edicao'): tem a permissão de editar;
+                                    # "erro" = a consulta volta erro, "rede" = a consulta cai
 
 
 def _id_pedido(url):
@@ -174,6 +175,11 @@ def _abrir(caso, estado, pagina="resumo"):
         if "/rest/v1/rpc/hub_can" in url:
             # só 'fo_edicao' é perguntado pela tela; ver o painel já é o próprio acesso
             dash = json.loads(request.post_data or "{}").get("dash")
+            if dash == "fo_edicao" and estado.edita == "rede":
+                return route.abort()
+            if dash == "fo_edicao" and estado.edita == "erro":
+                return route.fulfill(status=500, content_type="application/json",
+                                     body=json.dumps({"code": "XX000", "message": "falha simulada"}))
             pode = estado.edita if dash == "fo_edicao" else True
             return route.fulfill(status=200, content_type="application/json",
                                  body=json.dumps(pode))
@@ -325,6 +331,24 @@ class TestPainelFo(_ComNavegador):
         self.assertEqual(pg.locator("#btn-pend-cadastro").count(), 0)
         self.assertEqual(est.lidos, [], "sem edição, nem cadastro nem movimentações são lidos")
         pg.close()
+
+    def test_9_falha_na_consulta_de_permissao_tambem_esconde_a_edicao(self):
+        # dúvida = sem edição (revisão do Arthur, 22/12/2026): a consulta de 'fo_edicao' que
+        # volta erro ou cai na rede não pode deixar os botões aparecerem — o painel abre igual
+        for falha in ("erro", "rede"):
+            with self.subTest(falha=falha):
+                est = Estado()
+                est.edita = falha
+                est.painel["pendentes"] = [PENDENTE]
+                pg, erros = _abrir(self, est)
+                self.assertEqual(erros, [])
+                self.assertIn("2026", pg.text_content("#sub"))
+                self.assertTrue(pg.is_visible("#btn-atualizar"))
+                self.assertFalse(pg.is_visible("#btn-cadastro"))
+                self.assertFalse(pg.is_visible("#btn-manuais"))
+                self.assertEqual(pg.locator("#btn-pend-cadastro").count(), 0)
+                self.assertEqual(est.lidos, [])
+                pg.close()
 
     def test_7_resumo_encadeia_grupos_de_niveis_diferentes(self):
         pg, erros = _abrir(self, Estado())
