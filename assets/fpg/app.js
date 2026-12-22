@@ -269,7 +269,7 @@ if (D && D.orc_itens) D.orc_itens.forEach(it => {
   (orcItensDe[it.cod] = orcItensDe[it.cod] || []).push(it);
 });
 
-const dataBr = s => !s ? '' : s.slice(8, 10) + '/' + s.slice(5, 7);
+const dataBr = s => !s ? '' : esc(s.slice(8, 10) + '/' + s.slice(5, 7));
 
 /* ── componentes ── */
 function kpi(label, val, sub, delta, deltaCls) {
@@ -917,7 +917,7 @@ function pagSimplificado(el) {
      clique delegado lê pra saber qual nó abrir/fechar. Todo nó `grupo` tem
      filhos (só `natureza` é folha), então todo grupo ganha seta. */
   const rotuloGrupo = (nome, aberto) =>
-    `<span class="seta-arv">${aberto ? '▾' : '▸'}</span>${nome}`;
+    `<span class="seta-arv">${aberto ? '▾' : '▸'}</span>${esc(nome)}`;
   const opcGrupo = (chave, aberto) => ({
     classeExtra: 'expandivel',
     attrs: ` data-chave="${chave}" tabindex="0" role="button" aria-expanded="${aberto}"`
@@ -954,7 +954,7 @@ function pagSimplificado(el) {
           if (aberto) andar(j, no.nivel);
         } else {
           const n = natDe[no.cod];
-          if (n) out.push(linhaFluxo(n.nome, n.orc, n.real, 'nat'));
+          if (n) out.push(linhaFluxo(esc(n.nome), n.orc, n.real, 'nat'));
         }
       }
     };
@@ -1120,7 +1120,7 @@ function linhaNatureza(cod, n, morta, marca, celulas, tO, tR, nCols) {
     const ativa = podeAno && rangeAberto && rangeAberto.tipo === tipo
       && rangeAberto.ini === 1 && rangeAberto.fim === 12;
     const attrs = podeAno
-      ? ` data-cod="${cod}" data-ini="1" data-fim="12" data-tipo="${tipo}" tabindex="0" role="button"` : '';
+      ? ` data-cod="${esc(cod)}" data-ini="1" data-fim="12" data-tipo="${tipo}" tabindex="0" role="button"` : '';
     const nomeItem = tipo === 'orc'
       ? (itensAno.length === 1 ? 'item de orçamento' : 'itens de orçamento')
       : (itensAno.length === 1 ? 'lançamento' : 'lançamentos');
@@ -1135,7 +1135,7 @@ function linhaNatureza(cod, n, morta, marca, celulas, tO, tR, nCols) {
   const dica = n.nome_bimer && n.nome_bimer.toUpperCase() !== (n.nome || '').toUpperCase()
     ? ` title="No Bimer: ${esc(n.nome_bimer)}"` : '';
   const principal = `<tr class="nat ${morta ? 'morta' : ''} ${rangeAberto ? 'open' : ''}" data-cod="${esc(cod)}">
-    <td class="l"><span class="nome"${dica}>${cod} ${esc(n.nome)}</span>${marca}
+    <td class="l"><span class="nome"${dica}>${esc(cod)} ${esc(n.nome)}</span>${marca}
       ${podeAnoReal ? `<span class="cont">${lancsAno.length}</span>` : ''}</td>
     ${celulas(n.orc, n.real, cod)}
     ${celAno(tO, 'orc', itensOrcAno, 'ini c-orc')}${celAno(tR, 'real', lancsAno, 'c-real')}
@@ -1164,9 +1164,9 @@ function linhaNatureza(cod, n, morta, marca, celulas, tO, tR, nCols) {
       const v = soma(it.meses, rangeAberto.ini - 1, rangeAberto.fim);
       return `
     <div class="lanc-linha">
-      <div class="d-tit" title="${(it.descricao || '').replace(/"/g, '&quot;')}">${it.descricao || '—'}</div>
-      <div class="d-forn" title="${(it.contraparte || '').replace(/"/g, '&quot;')}">${it.contraparte || '<i>sem contraparte</i>'}</div>
-      <div class="d-parc">${it.parcelas}x</div>
+      <div class="d-tit" title="${esc(it.descricao)}">${esc(it.descricao) || '—'}</div>
+      <div class="d-forn" title="${esc(it.contraparte)}">${esc(it.contraparte) || '<i>sem contraparte</i>'}</div>
+      <div class="d-parc">${esc(it.parcelas)}x</div>
       <div class="d-val">${fmt.n(v)}</div>
     </div>`;
     }).join('');
@@ -1192,11 +1192,11 @@ function linhaNatureza(cod, n, morta, marca, celulas, tO, tR, nCols) {
           ? `<div class="d-data"><span class="chip-manual" title="Movimentação manual de ${MESES_LONGO[l.mes - 1]} — Movimentações manuais">manual</span></div>`
         /* baixa corrigida no extrator (data errada no Bimer, sem conserto lá) */
         : l.data_baixa_bimer
-          ? `<div class="d-data" title="Data corrigida: no Bimer a baixa está em ${dataBr(l.data_baixa_bimer)}/${l.data_baixa_bimer.slice(0, 4)}">${dataBr(l.data_baixa)}*</div>`
+          ? `<div class="d-data" title="Data corrigida: no Bimer a baixa está em ${dataBr(l.data_baixa_bimer)}/${esc(l.data_baixa_bimer.slice(0, 4))}">${dataBr(l.data_baixa)}*</div>`
           : `<div class="d-data">${dataBr(l.data_baixa)}</div>`}
-      <div class="d-tit" title="${(l.titulo || '').replace(/"/g, '&quot;')}">${l.titulo || ''}</div>
-      <div class="d-forn" title="${(l.fornecedor || '').replace(/"/g, '&quot;')}">${l.fornecedor || '<i>sem contraparte</i>'}</div>
-      <div class="d-obs" title="${(l.observacao || '').replace(/"/g, '&quot;')}">${
+      <div class="d-tit" title="${esc(l.titulo)}">${esc(l.titulo)}</div>
+      <div class="d-forn" title="${esc(l.fornecedor)}">${esc(l.fornecedor) || '<i>sem contraparte</i>'}</div>
+      <div class="d-obs" title="${esc(l.observacao)}">${
         /* de-para: lançamento de outra natureza do Bimer somado nesta linha */
         l.cod_bimer && l.cod_bimer !== l.cod
           ? `<span class="via" title="Natureza ${esc(l.cod_bimer)} no Bimer, somada nesta linha como na planilha">via ${esc(l.cod_bimer)}</span> ` : ''}${esc(l.observacao || '')}</div>
@@ -1353,7 +1353,7 @@ function pagBloco(el, aba) {
       const ativa = clicavel && range && range.tipo === tipo
         && range.ini === ini + 1 && range.fim === fim + 1;
       const attrs = clicavel
-        ? ` data-cod="${cod}" data-ini="${ini + 1}" data-fim="${fim + 1}" data-tipo="${tipo}" tabindex="0" role="button"`
+        ? ` data-cod="${esc(cod)}" data-ini="${ini + 1}" data-fim="${fim + 1}" data-tipo="${tipo}" tabindex="0" role="button"`
         : '';
       const nomeItem = tipo === 'orc'
         ? (itensFaixa.length === 1 ? 'item de orçamento' : 'itens de orçamento')
@@ -1392,7 +1392,7 @@ function pagBloco(el, aba) {
       const o = somaGrupo(lista, i, 'orc'), r = somaGrupo(lista, i, 'real');
       const tO = soma(o), tR = soma(r, 0, NF);
       return `<tr class="grp n${Math.min(no.nivel, 3)}">
-        <td class="l">${no.nome}</td>${celulas(o, r)}
+        <td class="l">${esc(no.nome)}</td>${celulas(o, r)}
         ${cel(tO, 'tot ini c-orc')}${cel(tR, 'tot c-real')}${cel(tR - tO, 'tot ' + cls(tR - tO))}</tr>`;
     }
     const n = natDe[no.cod];
@@ -1441,7 +1441,7 @@ function pagBloco(el, aba) {
       })(), (() => {
         const cands = lista.filter(n => n.tipo === 'natureza' && natDe[n.cod])
           .map(n => natDe[n.cod]).sort((a, b) => Math.abs(soma(b.real, 0, NF)) - Math.abs(soma(a.real, 0, NF)));
-        return cands.length ? cands[0].nome : '';
+        return cands.length ? esc(cands[0].nome) : '';
       })())}
   </div>
   </div>
@@ -1470,7 +1470,7 @@ function pagBloco(el, aba) {
       numa célula <b>Realizado</b> ou <b>Orçado</b> (mês, acumulado ou o
       total Ano) indica que há lançamento ou item de orçamento ali — clique
       para ver só os daquele recorte.
-      ${orfas.length ? `<b>${orfas.map(o => o.nome).join('</b> e <b>')}</b>
+      ${orfas.length ? `<b>${orfas.map(o => esc(o.nome)).join('</b> e <b>')}</b>
         ${orfas.length === 1 ? 'existe' : 'existem'} no plano de contas e não
         ${orfas.length === 1 ? 'tem' : 'têm'} linha nesta aba da planilha —
         ${orfas.length === 1 ? 'aparece' : 'aparecem'} aqui no fim para não ${orfas.length === 1 ? 'ficar' : 'ficarem'} invisíveis.` : ''}
@@ -1525,7 +1525,7 @@ function pagBloco(el, aba) {
       if (!pos || !caixaNova) return;
       caixaNova.scrollLeft = pos.x;
       caixaNova.scrollTop = pos.y;
-      const linha = nova.querySelector(`tr[data-cod="${cod}"]`);
+      const linha = nova.querySelector(`tr[data-cod="${CSS.escape(cod)}"]`);
       const det = linha && linha.nextElementSibling && linha.nextElementSibling.classList.contains('detalhe')
         ? linha.nextElementSibling : null;
       if (!det) return;
@@ -1757,12 +1757,13 @@ function renderAvisos(el) {
     em vez de silêncio.</div></div></div>
     <div class="notes">${Object.entries(porTipo).map(([t, lst]) => `
       <div class="note ${['baixa-parcial', 'pagina-recusada-pela-api'].includes(t) ? 'alerta' : ''}">
-        <span class="ic">⚠</span><div><b>${t}</b> · ${lst.length}×<br>${lst[0].msg}</div></div>`).join('')}
+        <span class="ic">⚠</span><div><b>${esc(t)}</b> · ${lst.length}×<br>${esc(lst[0].msg)}</div></div>`).join('')}
     </div>
   </div>`;
 }
 
-/* texto vindo de fora (nome de natureza da API do Bimer) nunca vira HTML */
+/* texto vindo de fora (Bimer, planilha, cadastro) nunca vira HTML: todo campo de texto do
+   payload passa por aqui ao entrar num template, no conteúdo e nos atributos */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
