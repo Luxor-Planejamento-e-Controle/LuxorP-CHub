@@ -743,6 +743,62 @@ class TestAbaSocietario(unittest.TestCase):
         self.assertEqual((caminho, q["confirmar"], q["atualizar"]), ("/hub/processos/importar", ["1"], ["1"]))
         self.assertEqual(erros, [])
 
+    def test_32_beneficiarios_finais_e_socios_informados(self):
+        bot = Bot()
+        bot.dados = json.loads(json.dumps(DADOS))
+        bot.dados["companies"][1]["beneficiarios"] = {
+            "pessoas": [{"name": "Pessoa Dois", "percent": 70.0, "caminhos": [{"via": [], "percent": 50.0}, {"via": ["Alfa"], "percent": 20.0}]},
+                        {"name": "Pessoa <b>Um</b>", "percent": 30.0, "caminhos": [{"via": ["Alfa", "Trust X"], "percent": 30.0}]}],
+            "sem_quadro": [{"name": "Gama", "percent": 12.5, "via": ["Alfa"], "company_key": "gama"},
+                           {"name": "Outra LLC", "percent": None, "via": [], "company_key": None}]}
+        bot.espelhado = True
+        pg, erros = _abrir(self, bot, "empresas/beta")
+        pg.wait_for_selector("#cadBenef")
+        txt = pg.inner_text("#cadBenef").replace("\xa0", " ")
+        self.assertIn("Pessoa Dois\t70%\tDireta 50%\nvia Alfa 20%", txt)
+        self.assertIn("Pessoa <b>Um</b>\t30%\tvia Alfa → Trust X", txt)                  # texto não vira HTML
+        self.assertIn("GAMA\t12,5%\tVIA ALFA SEM QUADRO", txt.upper())
+        self.assertIn("Outra LLC\t% n/i", txt)
+        self.assertEqual(pg.locator("#sociosEditar").count(), 0)                         # quadro vem dos documentos
+        pg.click("#cadBenef button[data-empresa='gama']")
+        pg.wait_for_selector("#sociosEditar")
+        self.assertEqual(pg.inner_text("#sociosEditar"), "Informar sócios")
+        pg.click("#sociosEditar")
+        nomes = pg.eval_on_selector_all("#socNomes option", "os => os.map(o => o.value)")
+        self.assertIn("Pessoa Um", nomes)
+        self.assertIn("Alfa", nomes)
+        self.assertNotIn("Gama", nomes)                                                    # não é sócia dela mesma
+        l1 = pg.locator("#c_socios .so-linha").nth(0)
+        l1.locator("[data-f='nome']").fill("Pessoa Um")
+        l1.locator("[data-f='kind']").select_option("PF")
+        l1.locator("[data-f='percent']").fill("60")
+        pg.click("[data-add='socios']")
+        l2 = pg.locator("#c_socios .so-linha").nth(1)
+        l2.locator("[data-f='nome']").fill("Alfa")
+        l2.locator("[data-f='kind']").select_option("PJ")
+        l2.locator("[data-f='percent']").fill("39,5")
+        self._salvar(pg)
+        caminho, _, corpo = bot.posts[-1]
+        self.assertEqual(caminho, "/hub/empresas/gama/socios")
+        self.assertEqual(corpo, {"socios": [{"nome": "Pessoa Um", "kind": "PF", "percent": "60"},
+                                            {"nome": "Alfa", "kind": "PJ", "percent": "39,5"}]})
+        self.assertEqual(erros, [])
+
+    def test_33_socios_informados_aparecem_para_editar(self):
+        bot = Bot()
+        bot.dados = json.loads(json.dumps(DADOS))
+        bot.dados["companies"][2].update(quadro_informado=True, shareholders=[
+            {"name": "Pessoa Um", "kind": "PF", "percent": 100.0, "informado": True}])
+        pg, erros = _abrir(self, bot, "empresas/gama")
+        pg.wait_for_selector("#sociosEditar")
+        self.assertIn("INFORMADO NO HUB", pg.inner_text("#cardSocios").upper())
+        self.assertEqual(pg.inner_text("#sociosEditar"), "Editar sócios")
+        pg.click("#sociosEditar")
+        l1 = pg.locator("#c_socios .so-linha").nth(0)
+        self.assertEqual((l1.locator("[data-f='nome']").input_value(), l1.locator("[data-f='kind']").input_value(),
+                          l1.locator("[data-f='percent']").input_value()), ("Pessoa Um", "PF", "100"))
+        self.assertEqual(erros, [])
+
     def test_26_campos_pedidos_situacao_e_andamento_cnj(self):
         bot = Bot()
         pg, erros = _abrir(self, bot, "processos")
