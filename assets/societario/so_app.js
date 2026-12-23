@@ -1101,9 +1101,14 @@
           ['Posição em', c.position_date ? dataBR(c.position_date) : ''], ['Documento de referência', c.source]]) + '</div>';
     h += cartoesCadastro(c);
 
-    var socios = c.shareholders || [];
-    if (socios.length) {
-      h += '<div class="card" style="margin-top:14px"><div class="card-title"><h2>Sócios</h2></div><div class="tbl-wrap"><table class="so-tab">' +
+    var socios = c.shareholders || [], informaSocios = podeEnviar && (!socios.length || c.quadro_informado);
+    if (socios.length || informaSocios) {
+      h += '<div class="card" style="margin-top:14px" id="cardSocios"><div class="card-title"><h2>Sócios</h2>' +
+        (c.quadro_informado ? '<span class="so-badge">informado no Hub</span>' : '') +
+        (informaSocios ? '<button class="so-btn ghost mini" id="sociosEditar" style="margin-left:auto">' +
+          (socios.length ? 'Editar sócios' : 'Informar sócios') + '</button>' : '') + '</div>' +
+        (socios.length ? '' : '<div class="so-muted">—</div>') +
+        (!socios.length ? '' : '<div class="tbl-wrap"><table class="so-tab">' +
         '<thead><tr><th>Sócio</th><th>Tipo</th><th>CNPJ</th><th class="num">Ações / quotas</th><th class="num">%</th></tr></thead><tbody>' +
         socios.slice().sort(function (a, b) { return (b.percent || 0) - (a.percent || 0); }).map(function (s) {
           var emp = (s.company_key && idx.porKey[s.company_key]) || (s.cnpj && idx.porCnpj[s.cnpj]);
@@ -1113,8 +1118,9 @@
           return '<tr><td>' + nome + '</td><td>' + esc(s.kind || '') + '</td><td>' + esc(s.cnpj || '') + '</td>' +
             '<td class="num">' + esc(s.shares || '') + '</td><td class="num">' + esc(pct(s.percent)) +
             (s.percent_calculated ? ' <span class="so-muted">(calculado)</span>' : '') + '</td></tr>';
-        }).join('') + '</tbody></table></div></div>';
+        }).join('') + '</tbody></table></div>') + '</div>';
     }
+    h += cartaoBeneficiarios(c);
     var procs = proc ? (proc.items || []).filter(function (i) { return i.company_key === c.key; }) : [];
     if (procs.length) {
       h += '<div class="card" style="margin-top:14px"><div class="card-title"><h2>Procurações</h2></div>' + tabelaProc(procs, false) + '</div>';
@@ -1142,6 +1148,7 @@
     if ($('#editEmpresa')) $('#editEmpresa').onclick = function () { formEditarEmpresa(c); };
     if ($('#exclEmpresa')) $('#exclEmpresa').onclick = function () { excluirEmpresa(c); };
     ligarCadastro(c);
+    if ($('#sociosEditar')) $('#sociosEditar').onclick = function () { formSociosEmpresa(c); };
     ligarAcoesProc(v);
     v.querySelectorAll('[data-doc]').forEach(function (b) {
       b.onclick = async function () {
@@ -1227,10 +1234,79 @@
       catch (e) { aviso(e.message, true); b.disabled = false; b.textContent = 'Atualizar pela Receita'; }
     };
   }
-  // linhas que se repetem no formulário: representantes, opção tributária, procuradores
+  /* ---------- Beneficiários finais ----------
+   * O bot segue cada cadeia de sócios até a pessoa física (% = produto ao longo da cadeia,
+   * somado nas cadeias). Sócio que não é pessoa e de quem não sabemos os sócios (sem
+   * documento, offshore, trust) fecha a cadeia como "sem quadro". */
+  function cartaoBeneficiarios(c) {
+    var b = c.beneficiarios || {}, ps = b.pessoas || [], sq = b.sem_quadro || [];
+    if (!ps.length && !sq.length) return '';
+    var via = function (v) { return v && v.length ? 'via ' + v.join(' → ') : 'Direta'; };
+    var linhas = ps.map(function (x) {
+      var inv = idx.porNome[sem(x.name)];
+      return '<tr><td>' + (inv ? '<button class="so-link" data-investidor="' + esc(inv.id) + '">' + esc(x.name) + '</button>' : esc(x.name)) +
+        '</td><td class="num">' + esc(pct(x.percent)) + '</td><td>' + x.caminhos.map(function (k) {
+          return esc(via(k.via)) + (x.caminhos.length > 1 ? ' <span class="so-muted">' + esc(pct(k.percent)) + '</span>' : '');
+        }).join('<br>') + '</td></tr>';
+    }).concat(sq.map(function (x) {
+      var emp = x.company_key && idx.porKey[x.company_key];
+      return '<tr><td>' + (emp ? linkEmpresa(emp) : esc(x.name)) + '</td><td class="num">' + esc(pct(x.percent)) + '</td><td>' +
+        (x.via && x.via.length ? esc(via(x.via)) + ' ' : '') + '<span class="so-st sem">sem quadro</span></td></tr>';
+    }));
+    return '<div class="card" style="margin-top:14px" id="cadBenef"><div class="card-title"><h2>Beneficiários finais</h2></div>' +
+      '<div class="tbl-wrap"><table class="so-tab"><thead><tr><th>Beneficiário</th><th class="num">% final</th><th>Como</th></tr></thead><tbody>' +
+      linhas.join('') + '</tbody></table></div></div>';
+  }
+  function formSociosEmpresa(c) {
+    var fundo = document.createElement('div');
+    fundo.className = 'so-modal';
+    fundo.innerHTML = '<form class="card so-form" novalidate><h2></h2><datalist id="socNomes"></datalist><div id="c_socios"></div>' +
+      '<div><button type="button" class="so-btn ghost mini" data-add="socios">' + LINHAS.socios.rotulo + '</button></div>' +
+      '<div class="so-form-pe"><span class="so-muted" id="fStatus"></span>' +
+      '<button type="button" class="so-btn ghost" id="fCancelar">Cancelar</button><button class="so-btn" id="fSalvar">Salvar</button></div></form>';
+    document.body.appendChild(fundo);
+    fundo.querySelector('h2').textContent = 'Sócios — ' + nomeEmpresa(c);
+    var dl = fundo.querySelector('#socNomes'), vistos = {};
+    dados.investors.filter(function (i) { return i.kind === 'PF'; }).map(function (i) { return i.name; })
+      .concat(dados.companies.filter(function (x) { return x.key !== c.key; }).map(nomeEmpresa))
+      .forEach(function (n) {
+        if (!n || vistos[n]) return;
+        vistos[n] = 1;
+        var o = document.createElement('option'); o.value = n; dl.appendChild(o);
+      });
+    var box = fundo.querySelector('#c_socios');
+    (c.quadro_informado ? c.shareholders || [] : []).forEach(function (sh) {
+      box.appendChild(novaLinha('socios', { nome: sh.name, kind: sh.kind === 'PF' ? 'PF' : 'PJ', percent: sh.percent }));
+    });
+    if (!box.children.length) box.appendChild(novaLinha('socios', null));
+    fundo.querySelector('[data-add]').onclick = function () {
+      var l = novaLinha('socios', null); box.appendChild(l); l.querySelector('input').focus();
+    };
+    var fechar = function () { fundo.remove(); };
+    fundo.querySelector('#fCancelar').onclick = fechar;
+    fundo.addEventListener('mousedown', function (e) { if (e.target === fundo) fechar(); });
+    fundo.querySelector('form').onsubmit = async function (e) {
+      e.preventDefault();
+      var st = fundo.querySelector('#fStatus'), bt = fundo.querySelector('#fSalvar');
+      var socios = Array.prototype.map.call(box.querySelectorAll('.so-linha'), function (l) {
+        var o = {};
+        l.querySelectorAll('[data-f]').forEach(function (el) { o[el.dataset.f] = el.value.trim(); });
+        return o;
+      });
+      bt.disabled = true; st.className = 'so-muted'; st.textContent = 'Salvando…';
+      try {
+        var r = await postJson('/hub/empresas/' + encodeURIComponent(c.key) + '/socios', { socios: socios });
+        fechar(); aviso('Sócios salvos.' + depois(r, 'empresas'));
+      } catch (err) { st.className = 'so-erro'; st.textContent = err.message; bt.disabled = false; }
+    };
+  }
+  // linhas que se repetem no formulário: representantes, opção tributária, procuradores, sócios informados
   var LINHAS = {
     reps: { rotulo: '+ Representante', cols: '2fr 1fr auto', campos: [['nome', 'Nome'], ['cpf', 'CPF']] },
     trib: { rotulo: '+ Ano', cols: '2fr 1fr auto', campos: [['opcao', 'Opção', OPCOES_TRIB], ['ano', 'Ano', function () { return anosTrib; }]] },
+    socios: { rotulo: '+ Sócio', cols: '2.2fr 1.2fr .8fr auto',
+              campos: [['nome', 'Sócio ou beneficiário', 'text', 'socNomes'],
+                       ['kind', 'Tipo', [{ v: 'PF', t: 'Pessoa física' }, { v: 'PJ', t: 'Empresa ou trust' }]], ['percent', '%']] },
     procs: { rotulo: '+ Procurador', cols: '2fr 1.3fr 1.2fr 1.2fr 1fr auto',
              campos: [['nome', 'Nome'], ['cpf', 'CPF'], ['inicio', 'Início do mandato', 'date'], ['fim', 'Fim do mandato', 'date'],
                       ['ativo', 'Status', [{ v: '1', t: 'Ativo' }, { v: '0', t: 'Inativo' }]]] },
@@ -1250,7 +1326,7 @@
           op.value = typeof o === 'object' ? o.v : o; op.textContent = typeof o === 'object' ? o.t : o;
           el.appendChild(op);
         });
-      } else { el = document.createElement('input'); el.type = f[2] || 'text'; }
+      } else { el = document.createElement('input'); el.type = f[2] || 'text'; if (f[3]) el.setAttribute('list', f[3]); }
       el.dataset.f = f[0];
       var v = valores && valores[f[0]];
       if (f[0] === 'ativo') v = valores && valores.ativo === false ? '0' : '1';
