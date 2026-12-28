@@ -468,7 +468,7 @@ class TestPainelSaldoBancario(unittest.TestCase):
 
         pg.click("#btAddSaida")
         pg.wait_for_timeout(400)
-        linha = "#tbody tr:last-child"
+        linha = "#tbody tr:first-child"   # a linha nova nasce no topo
         # O editor escuta 'change', não 'input' — de propósito: re-renderizar a cada
         # tecla tiraria o foco do campo. `fill` sozinho não borra, então o Tab aqui é o
         # que uma pessoa faz naturalmente ao passar para o próximo campo.
@@ -556,7 +556,7 @@ class TestPainelSaldoBancario(unittest.TestCase):
         pg.wait_for_timeout(500)
         pg.click("#btAddEntrada")
         pg.wait_for_timeout(400)
-        linha = "#tbody tr:last-child"
+        linha = "#tbody tr:first-child"   # a linha nova nasce no topo
 
         def preencher(seletor, valor):
             pg.fill(f'{linha} {seletor}', valor)
@@ -1122,6 +1122,138 @@ class TestAjustesEmTitulosDoBimer(unittest.TestCase):
         self.pg.evaluate("document.getElementById('btAplicar').disabled = false")
         self.gravar()
         self.assertEqual(self.ajustes(), [])
+
+    # ---------------------------------------------------------------- 28/12/2026
+    #
+    # Pedido do Leonardo: "a cada item ela recarrega pro começo e temos que descer a
+    # tabela até o item que estamos adicionando". Duas causas: a linha nova nascia no FIM
+    # da lista (depois de todos os títulos do Bimer), e cada campo preenchido chamava
+    # render(), que redesenha a página e devolve a tabela — que tem rolagem própria —
+    # ao topo. Com os 4 títulos da classe a tabela não rola; aqui ela precisa rolar.
+
+    def _muitos_titulos(self, n=120):
+        fatos = json.loads(json.dumps(self.FATOS))
+        fatos["titulos"] = [
+            {"conta": "LUXOR INVESTIMENTOS", "fornecedor": f"FORNECEDOR {i:03d}",
+             "titulo": f"T{i}", "emissao": "2026-09-01",
+             "vencimento": "2026-09-24", "valor": 10.0}
+            for i in range(n)]
+        fatos["a_pagar_por_conta"] = {"LUXOR INVESTIMENTOS": 10.0 * n}
+        return fatos
+
+    def _rolagem(self):
+        return self.pg.evaluate(
+            "() => document.getElementById('tbody').closest('.tbl-wrap').scrollTop")
+
+    def _rolar_ate_o_fim(self):
+        self.pg.evaluate("""() => {
+            const w = document.getElementById('tbody').closest('.tbl-wrap');
+            w.scrollTop = w.scrollHeight; }""")
+        self.pg.wait_for_timeout(100)
+        topo = self._rolagem()
+        self.assertGreater(topo, 0, "o cenário depende de a tabela rolar")
+        return topo
+
+    def _marcar_tbody(self):
+        # propriedade JS some se o elemento for recriado: é o que denuncia um render()
+        self.pg.evaluate("() => document.querySelectorAll('#tbody tr')"
+                         ".forEach(tr => tr.__marca = 1)")
+
+    def _marcas(self):
+        return self.pg.evaluate(
+            "() => [...document.querySelectorAll('#tbody tr')].filter(tr => tr.__marca).length")
+
+    def test_8_linha_nova_entra_no_topo_com_foco(self):
+        self.abrir(fatos=self._muitos_titulos())
+        self.editar()
+        self._rolar_ate_o_fim()
+
+        self.pg.click("#btAddSaida")
+        self.pg.wait_for_timeout(300)
+        primeira = self.pg.get_attribute("#tbody tr:first-child", "data-uid")
+        self.assertIn(":novo", primeira, "a linha nova tem de ser a primeira da tabela")
+        self.assertEqual(
+            self.pg.evaluate("() => document.activeElement.closest('tr').dataset.uid"),
+            primeira, "e o cursor já fica nela")
+        self.assertEqual(self.pg.evaluate("() => document.activeElement.dataset.c"), "pessoa")
+
+        # a segunda entra acima da primeira: a última adicionada é sempre a de cima
+        self.pg.click("#btAddEntrada")
+        self.pg.wait_for_timeout(300)
+        self.assertEqual(self.pg.input_value('#tbody tr:first-child select[data-c="tipo"]'),
+                         "entrada")
+        self.assertEqual(self.pg.get_attribute("#tbody tr:nth-child(2)", "data-uid"),
+                         primeira)
+
+    def test_8b_preencher_a_linha_nao_redesenha_a_tabela(self):
+        self.abrir(fatos=self._muitos_titulos())
+        self.editar()
+        self.pg.click("#btAddSaida")
+        self.pg.wait_for_timeout(300)
+        self._marcar_tbody()
+        total = self.pg.locator("#tbody tr").count()
+        linha = "#tbody tr:first-child"
+
+        self.pg.fill(f'{linha} input[data-c="pessoa"]', "PAGAMENTO NÃO LANÇADO")
+        self.pg.press(f'{linha} input[data-c="pessoa"]', "Tab")
+        self.pg.wait_for_timeout(150)
+        # o Tab chega ao campo seguinte DA MESMA LINHA — com render() o foco ia para o body
+        self.assertEqual(self.pg.evaluate("() => document.activeElement.dataset.c"), "chave")
+        self.pg.select_option(f'{linha} select[data-c="chave"]', "TARITUBA")
+        self.pg.fill(f'{linha} input[data-c="valor"]', "6330")
+        self.pg.press(f'{linha} input[data-c="valor"]', "Tab")
+        self.pg.wait_for_timeout(150)
+
+        self.assertEqual(self._marcas(), total, "nenhuma linha pode ter sido recriada")
+        # o que depende da edição acompanhou sem o render
+        self.assertIn("1</b> nova(s)", self.pg.inner_html(".barra-edicao .txt"))
+        self.assertFalse(self.pg.is_disabled("#btAplicar"))
+        # o resumo soma TODAS as saídas: os 120 títulos de R$ 10 mais a provisão
+        self.assertIn("121 saída(s) (R$ 7.530,00)",
+                      self.pg.inner_text("#tblSub").replace("\xa0", " "))
+
+        self.gravar()
+        provs = self.estado["provisoes"]["2026-09-23"]
+        self.assertEqual([(p["descricao"], p["chave"], p["valor"]) for p in provs],
+                         [("PAGAMENTO NÃO LANÇADO", "TARITUBA", 6330)])
+
+    def test_8c_editar_titulo_la_embaixo_nao_volta_ao_topo(self):
+        self.abrir(fatos=self._muitos_titulos())
+        self.editar()
+        topo = self._rolar_ate_o_fim()
+        ultima = "#tbody tr:last-child"
+        uid = self.pg.get_attribute(ultima, "data-uid")
+
+        self.pg.fill(f'{ultima} input[data-c="valor"]', "99")
+        self.pg.dispatch_event(f'{ultima} input[data-c="valor"]', "change")
+        self.pg.wait_for_timeout(150)
+        self.assertEqual(self._rolagem(), topo, "alterar um campo não mexe na rolagem")
+        self.assertIn("alterado", self.pg.get_attribute(f'tr[data-uid="{uid}"]', "class"))
+
+        # tirar da projeção redesenha só a linha, e no mesmo lugar
+        self.pg.click(f'tr[data-uid="{uid}"] button[data-del]')
+        self.pg.wait_for_timeout(150)
+        self.assertEqual(self._rolagem(), topo)
+        self.assertIn("removido", self.pg.get_attribute(f'tr[data-uid="{uid}"]', "class"))
+        self.assertEqual(self.pg.get_attribute(ultima, "data-uid"), uid)
+        self.assertIn("1</b> excluída(s)", self.pg.inner_html(".barra-edicao .txt"))
+
+    def test_8d_excluir_provisao_tira_so_a_linha(self):
+        self.abrir()
+        self.editar()
+        self.pg.click("#btAddSaida")
+        self.pg.wait_for_timeout(300)
+        self._marcar_tbody()
+        self.assertFalse(self.pg.is_disabled("#btAplicar"))
+
+        self.pg.click("#tbody tr:first-child button[data-del]")
+        self.pg.wait_for_timeout(150)
+        self.assertEqual(self.pg.locator("#tbody tr").count(), len(self.FATOS["titulos"]))
+        self.assertEqual(self._marcas(), len(self.FATOS["titulos"]),
+                         "as outras linhas continuam as mesmas")
+        self.assertTrue(self.pg.is_disabled("#btAplicar"),
+                        "sem a linha nova, não sobra nada para gravar")
+        self.assertIn("nenhuma alteração", self.pg.inner_text(".barra-edicao .txt"))
 
 
 class TestSaldosGravadosSemFatos(unittest.TestCase):
