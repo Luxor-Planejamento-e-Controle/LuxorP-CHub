@@ -1567,8 +1567,12 @@ function corpoEdicao(){
 function atualizarEdicao(){
   const tb = document.getElementById('tbody');
   const n = tb.querySelectorAll('tr[data-uid]').length;
-  if(!n) return corpoEdicao();       // a última linha visível saiu: mostra o aviso de vazio
-  document.getElementById('tblSub').textContent = subEdicao(n);
+  /* A última linha visível saiu: mostra o aviso de vazio. SEM `return` — a barra e o
+     Gravar abaixo têm de acompanhar do mesmo jeito. Com `return`, excluir a única
+     provisão de uma conta filtrada deixava o Gravar desabilitado e a exclusão não tinha
+     como ser gravada (achado pelo Arthur na revisão do PR #44). */
+  if(!n) corpoEdicao();
+  else document.getElementById('tblSub').textContent = subEdicao(n);
   const txt = document.querySelector('.barra-edicao .txt');
   if(txt) txt.innerHTML = textoBarraEdicao();
   const bt = document.getElementById('btAplicar');

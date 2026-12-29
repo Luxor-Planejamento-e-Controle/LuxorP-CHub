@@ -1255,6 +1255,48 @@ class TestAjustesEmTitulosDoBimer(unittest.TestCase):
                         "sem a linha nova, não sobra nada para gravar")
         self.assertIn("nenhuma alteração", self.pg.inner_text(".barra-edicao .txt"))
 
+    def test_8e_excluir_a_ultima_linha_visivel_ainda_deixa_gravar(self):
+        """Achado pelo Arthur na revisão do PR #44.
+
+        Quando a linha excluída era a última à vista, `atualizarEdicao` desenhava o aviso
+        de vazio e SAÍA antes de atualizar a barra e o Gravar. Com o filtro numa conta que
+        só tem uma provisão já gravada, excluí-la deixava "nenhuma alteração até agora" e
+        o Gravar desabilitado: a exclusão não tinha como ser gravada. Na main funcionava.
+
+        O `test_8d` não pegava: lá a provisão era nova (o Gravar começava habilitado e
+        tinha de DESABILITAR) e os títulos do Bimer continuavam à vista."""
+        estado = json.loads(json.dumps(self.ESTADO))
+        # conta sem título nenhum do Bimer: a provisão é a única linha dela
+        estado["contas"].append(
+            {"chave": "SHIVA HOLDING S.A", "conta": "Shiva - BTG", "banco": "BTG",
+             "colchao": 1000, "ativa": True, "investimentos": []})
+        estado["entradas"]["2026-09-23"].append(
+            {"chave": "SHIVA HOLDING S.A", "saldo": 20000.0, "a_receber": 0,
+             "por": "fulano@luxor.com.br", "em": "2026-09-23T10:00:00Z"})
+        estado["provisoes"] = {"2026-09-23": [
+            {"chave": "SHIVA HOLDING S.A", "descricao": "PROVISAO UNICA", "tipo": "saida",
+             "valor": 900.0, "vencimento": "2026-09-25",
+             "por": "fulano@luxor.com.br", "em": "2026-09-23T09:00:00Z"}]}
+        self.abrir(estado=estado)
+        self.editar()
+
+        self.pg.select_option("#fConta", "SHIVA HOLDING S.A")
+        self.pg.wait_for_timeout(300)
+        self.assertEqual(self.pg.locator("#tbody tr[data-uid]").count(), 1,
+                         "o cenário depende de a provisão ser a única linha à vista")
+        self.assertTrue(self.pg.is_disabled("#btAplicar"))
+
+        self.pg.click("#tbody tr[data-uid] button[data-del]")
+        self.pg.wait_for_timeout(150)
+        self.assertEqual(self.pg.locator("#tbody tr[data-uid]").count(), 0)
+        self.assertIn("Nenhuma linha nesta conta", self.pg.inner_text("#tbody"))
+        self.assertIn("1</b> excluída(s)", self.pg.inner_html(".barra-edicao .txt"))
+        self.assertFalse(self.pg.is_disabled("#btAplicar"),
+                         "a exclusão tem de poder ser gravada")
+
+        self.gravar()
+        self.assertEqual(self.estado["provisoes"]["2026-09-23"], [])
+
 
 class TestSaldosGravadosSemFatos(unittest.TestCase):
     """Saldos JÁ gravados e o ETL ainda sem publicar — o painel não pode morrer ao abrir.
