@@ -599,24 +599,17 @@ function render(){
       ${svg('M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L14.7 3.9a2 2 0 00-3.4 0z',15)}
       <b>Não foi possível gravar.</b> ${esc(erroEdicao)}</div>` : ''}
 
-    ${E ? (() => { const m = contarMudancas(); return `
+    ${E ? `
     <div class="barra-edicao">
       ${svg('M11 4h2M4 20h16M7 17l9.5-9.5a2.1 2.1 0 00-3-3L4 14v3h3z',15)}
-      <div class="txt">
-        <b>Editando as provisões da semana.</b> Nada foi gravado ainda —
-        ${temMudanca()
-          ? `<b>${m.novas}</b> nova(s), <b>${m.alteradas}</b> alterada(s), <b>${m.excluidas}</b> excluída(s).`
-          : 'nenhuma alteração até agora.'}
-        Ao gravar, o saldo restante, a sugestão de resgate e o fluxo dia a dia são
-        recalculados.
-      </div>
+      <div class="txt">${textoBarraEdicao()}</div>
       <button class="btn-ghost" id="btAddSaida" type="button">+ Saída</button>
       <button class="btn-ghost" id="btAddEntrada" type="button">+ Entrada</button>
       <button class="btn-ghost" id="btCancelar" type="button">Descartar</button>
       <button class="btn-acao" id="btAplicar" type="button" ${
         (!temMudanca() || salvando) ? 'disabled' : ''}>${
         salvando ? 'Gravando…' : 'Gravar provisões'}</button>
-    </div>`; })() : ''}
+    </div>` : ''}
 
 
     ${!E ? `<div class="aviso-edicao">
@@ -1103,15 +1096,29 @@ const temMudanca = () => {
   return m.novas + m.alteradas + m.excluidas > 0;
 };
 
+// o texto da barra de edição; à parte porque é refeito sem render (ver atualizarEdicao)
+function textoBarraEdicao(){
+  const m = contarMudancas();
+  return `<b>Editando as provisões da semana.</b> Nada foi gravado ainda —
+    ${temMudanca()
+      ? `<b>${m.novas}</b> nova(s), <b>${m.alteradas}</b> alterada(s), <b>${m.excluidas}</b> excluída(s).`
+      : 'nenhuma alteração até agora.'}
+    Ao gravar, o saldo restante, a sugestão de resgate e o fluxo dia a dia são
+    recalculados.`;
+}
+
 function adicionar(tipo){
   const hoje = D.janela ? D.janela[0] : '';
-  E.linhas.push(linhaEditavel({
+  /* No TOPO, não no fim. A lista tem as provisões e depois todos os títulos do Bimer da
+     semana (80 a 160): no fim, a linha nova nascia lá embaixo e quem a preenchia tinha
+     de descer a tabela inteira para achá-la (Leonardo, 28/12/2026). */
+  E.linhas.unshift(linhaEditavel({
     chave: F.conta || (D.contas[0] && D.contas[0].chave) || '',
     vencimento: hoje, valor: 0,
   }, tipo));
   render();
   // foca o campo de pessoa da linha recém-criada
-  const inputs = document.querySelectorAll('#tbody tr:last-child input[data-c="pessoa"]');
+  const inputs = document.querySelectorAll('#tbody tr:first-child input[data-c="pessoa"]');
   if(inputs.length) inputs[0].focus();
 }
 
@@ -1485,24 +1492,20 @@ function corpoTitulos(tit, rec){
     `${tit.length} a pagar (${fmt.rs(saidas)}) · ${rec.length} a receber (${fmt.rs(entradas)})`;
 }
 
-/* Corpo da tabela em modo edição. Ordena pelo que veio, sem reordenar a cada
-   tecla: reordenar enquanto se digita faz a linha fugir do cursor. */
-function corpoEdicao(){
+const classeLinha = l => [l.nova ? 'novo' : (!l.removido && mudou(l) ? 'alterado' : ''),
+                           l.removido ? 'removido' : ''].filter(Boolean).join(' ');
+
+function linhaEdicaoHtml(l){
   const contas = D.contas.slice().sort((a,b)=>a.conta.localeCompare(b.conta,'pt-BR'));
   const opts = (sel) => contas.map(c =>
     `<option value="${esc(c.chave)}" ${c.chave===sel?'selected':''}>${esc(c.conta)}</option>`).join('');
-
-  const visiveis = E.linhas.filter(l => !F.conta || l.chave === F.conta);
-  document.getElementById('tbody').innerHTML = visiveis.length ? visiveis.map(l => {
-    const cls = [l.nova ? 'novo' : (!l.removido && mudou(l) ? 'alterado' : ''),
-                 l.removido ? 'removido' : ''].filter(Boolean).join(' ');
-    /* O nº do título é do Bimer e não se inventa: deixá-lo editável sugeriria que dá
-       para apontar o ajuste a outro título, e não dá — é a `ref` que manda. */
-    const trava = l.doBimer ? 'disabled' : '';
-    /* Nas linhas do Bimer o tipo é o que o título é e não se escolhe; nas provisões ele
-       é editável, porque lançar a entrada no botão da saída é o engano natural de quem
-       está com pressa — e sem o seletor a saída seria excluir a linha e refazer. */
-    return `<tr class="${cls}" data-uid="${esc(l.uid)}">
+  /* O nº do título é do Bimer e não se inventa: deixá-lo editável sugeriria que dá
+     para apontar o ajuste a outro título, e não dá — é a `ref` que manda. */
+  const trava = l.doBimer ? 'disabled' : '';
+  /* Nas linhas do Bimer o tipo é o que o título é e não se escolhe; nas provisões ele
+     é editável, porque lançar a entrada no botão da saída é o engano natural de quem
+     está com pressa — e sem o seletor a saída seria excluir a linha e refazer. */
+  return `<tr class="${classeLinha(l)}" data-uid="${esc(l.uid)}">
       <td>${l.doBimer
         ? `${stTag(l.tipo)} <span class="origem">Bimer</span>`
         : `<select data-c="tipo" ${l.removido?'disabled':''}>
@@ -1525,19 +1528,55 @@ function corpoEdicao(){
                 type="button">${svg(l.removido ? 'M3 12a9 9 0 1 0 3-6.7M3 4v4h4'
                                                : 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',12)}</button></td>
     </tr>`;
-  }).join('') : `<tr><td colspan="7"><div class="empty">Nenhuma linha${
-      F.conta?' nesta conta':''}. Use "+ Saída" ou "+ Entrada" acima.</div></td></tr>`;
+}
 
+function subEdicao(nVisiveis){
   const sai = E.linhas.filter(l => l.tipo === 'saida');
   const ent = E.linhas.filter(l => l.tipo === 'entrada');
   const soma = a => a.reduce((s,l)=>s+(Number(l.valor)||0),0);
   /* "a receber" aqui contaria só as ENTRADAS PROVISIONADAS, e o painel logo acima mostra
      o a receber inteiro — títulos do Bimer incluídos. Os dois números seriam diferentes
      com o mesmo nome, e o de baixo pareceria dizer que a semana não recebe nada. */
-  document.getElementById('tblSub').textContent =
-    `editando · ${sai.length} saída(s) (${fmt.rs(soma(sai))}) · `
+  return `editando · ${sai.length} saída(s) (${fmt.rs(soma(sai))}) · `
     + `${ent.length} entrada(s) provisionada(s) (${fmt.rs(soma(ent))})`
-    + (F.conta ? ` · mostrando ${visiveis.length}` : '');
+    + (F.conta ? ` · mostrando ${nVisiveis}` : '');
+}
+
+/* Corpo da tabela em modo edição. Ordena pelo que veio, sem reordenar a cada
+   tecla: reordenar enquanto se digita faz a linha fugir do cursor. */
+function corpoEdicao(){
+  const visiveis = E.linhas.filter(l => !F.conta || l.chave === F.conta);
+  document.getElementById('tbody').innerHTML = visiveis.length
+    ? visiveis.map(linhaEdicaoHtml).join('')
+    : `<tr><td colspan="7"><div class="empty">Nenhuma linha${
+      F.conta?' nesta conta':''}. Use "+ Saída" ou "+ Entrada" acima.</div></td></tr>`;
+  document.getElementById('tblSub').textContent = subEdicao(visiveis.length);
+}
+
+/* O que editar uma linha muda na tela — a marca da linha, o resumo acima da tabela, o
+   contador e o botão Gravar da barra — SEM refazer a página.
+
+   Cada campo preenchido chamava render(), que redesenha tudo: a tabela, que tem rolagem
+   própria, voltava ao topo, e o foco do campo seguinte se perdia. Quem lançava uma
+   provisão no meio dos títulos descia a tabela de novo a cada campo (Leonardo,
+   28/12/2026). A ordem e o filtro de conta ficam como estavam até gravar ou descartar:
+   uma linha que trocou de conta continua à vista, em vez de sumir no meio da edição.
+
+   Nada da projeção é recalculado aqui — tabela de contas e fluxo só mudam ao gravar, e
+   nunca mudaram antes disso. */
+function atualizarEdicao(){
+  const tb = document.getElementById('tbody');
+  const n = tb.querySelectorAll('tr[data-uid]').length;
+  /* A última linha visível saiu: mostra o aviso de vazio. SEM `return` — a barra e o
+     Gravar abaixo têm de acompanhar do mesmo jeito. Com `return`, excluir a única
+     provisão de uma conta filtrada deixava o Gravar desabilitado e a exclusão não tinha
+     como ser gravada (achado pelo Arthur na revisão do PR #44). */
+  if(!n) corpoEdicao();
+  else document.getElementById('tblSub').textContent = subEdicao(n);
+  const txt = document.querySelector('.barra-edicao .txt');
+  if(txt) txt.innerHTML = textoBarraEdicao();
+  const bt = document.getElementById('btAplicar');
+  if(bt) bt.disabled = !temMudanca() || salvando;
 }
 
 function ligar(){
@@ -1598,30 +1637,39 @@ function ligar(){
     // novo que quebrasse essa invariante viraria um TypeError sem explicação
     const tb = document.getElementById('tbody');
     if(!tb) return;
-    /* 'change' e não 'input': re-renderizar a cada tecla tiraria o foco do
-       campo. O usuário sai do campo e a linha se remarca como alterada. */
+    /* 'change' e não 'input': o usuário sai do campo e a linha se remarca como
+       alterada. E nada de render() aqui — ver atualizarEdicao: o campo já mostra o que
+       foi digitado, só a marca da linha e os contadores precisam acompanhar. */
     tb.addEventListener('change', ev => {
       const el = ev.target.closest('[data-c]');
       if(!el) return;
-      const uid = el.closest('tr').dataset.uid;
-      const l = E.linhas.find(x => x.uid === uid);
+      const tr = el.closest('tr');
+      const l = E.linhas.find(x => x.uid === tr.dataset.uid);
       if(!l) return;
       const campo = el.dataset.c;
       l[campo] = campo === 'valor' ? Math.abs(Number(el.value) || 0) : el.value;
-      render();
+      tr.className = classeLinha(l);
+      atualizarEdicao();
     });
     tb.addEventListener('click', ev => {
       const b = ev.target.closest('[data-del]');
       if(!b) return;
+      const tr = b.closest('tr');
       const l = E.linhas.find(x => x.uid === b.dataset.del);
       /* Título do Bimer ALTERNA em vez de sumir, e a razão NÃO é "ele volta no próximo
          ETL" — não volta: o ajuste é reaplicado sobre o título republicado enquanto a
          semana for a mesma, que é justamente o que o teste da republicação prova.
          Alterna porque remover precisa ser desfazível: a linha fica riscada, dentro e
-         fora da gravação, e o mesmo botão traz de volta. Provisão é nossa, some mesmo. */
-      if(l && l.doBimer) l.removido = !l.removido;
-      else E.linhas = E.linhas.filter(x => x.uid !== b.dataset.del);
-      render();
+         fora da gravação, e o mesmo botão traz de volta. Provisão é nossa, some mesmo.
+         Nos dois casos só a linha é redesenhada, pelo mesmo motivo do 'change'. */
+      if(l && l.doBimer){
+        l.removido = !l.removido;
+        tr.outerHTML = linhaEdicaoHtml(l);
+      }else{
+        E.linhas = E.linhas.filter(x => x.uid !== b.dataset.del);
+        tr.remove();
+      }
+      atualizarEdicao();
     });
   }
 
